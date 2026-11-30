@@ -436,7 +436,11 @@ def write_asset(data: bytes, base_path: str | Path, policy: SavePolicy = SavePol
     existing file alone.
     """
     base = Path(base_path)
-    target = base.with_suffix(".cdp")
+    # The name is only known to want a .cdp once it is on disk, and its parts
+    # may hold dots of their own - a build number is spelled "2.4" - so the
+    # extension is added here rather than swapped in with with_suffix(), which
+    # would read "wozek_1.5_kuid_393457_13" as ending in ".5_kuid_393457_13".
+    target = base if base.suffix.lower() == ".cdp" else base.parent / (base.name + ".cdp")
     if target.exists() and policy is not SavePolicy.OVERWRITE:
         if policy is SavePolicy.SKIP:
             return None

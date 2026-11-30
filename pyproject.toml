@@ -11,6 +11,7 @@ test = ["pytest>=7"]
 build = ["pyinstaller>=6", "pillow>=10"]  # pillow: PyInstaller converts .ico -> .icns on macOS
 
 [project.scripts]
+cdpexplorer = "cdpexplorer.cli:main"
 cdpexplorer-gui = "cdpexplorer.gui:main"
 
 [build-system]

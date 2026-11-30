@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .asset import COLUMNS, Asset
 
-__all__ = ["asset_list_text", "csv_text", "kuid_list_text", "write_csv"]
+__all__ = ["asset_list_text", "csv_text", "kuid_list_text", "write_csv", "write_listing"]
 
 
 def csv_text(assets: list[Asset]) -> str:
@@ -29,11 +29,21 @@ def csv_text(assets: list[Asset]) -> str:
 
 def write_csv(path: str | Path, assets: list[Asset]) -> Path:
     """Write the listing to ``path`` as a CSV file, and return that path."""
+    return write_listing(path, csv_text(assets))
+
+
+def write_listing(path: str | Path, text: str) -> Path:
+    """Write ``text`` to ``path`` exactly as it is, and return that path.
+
+    Written with the line endings the text already has rather than whatever the
+    platform prefers: a CSV of this program's is CRLF through, because that is
+    what a spreadsheet on Windows expects and what the old tool wrote.
+    """
     target = Path(path)
-    if target.parent != Path(""):
+    if str(target.parent) not in ("", "."):
         target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8", newline="") as handle:
-        handle.write(csv_text(assets))
+        handle.write(text)
     return target
 
 
