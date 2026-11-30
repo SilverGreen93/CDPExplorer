@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
 
 from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
-from cdpexplorer.asset import COLUMNS  # noqa: E402
+from cdpexplorer.asset import COLUMNS, COL_ERA, GRID_COLUMNS  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 
@@ -210,7 +210,22 @@ def test_the_columns_hold_what_the_pack_says(five_st):
     assert five_st.table.item(0, 0).text() == "<kuid:303030:10091>"
     assert five_st.table.item(0, 1).text() == "Al_trava_1"
     assert five_st.table.item(0, 2).text() == "scenery"
-    assert five_st.table.item(0, 8).text().endswith("5st.cdp")
+    assert five_st.table.item(0, COL_ERA).text() == "1950s"
+
+
+def test_the_grid_has_no_filename_column(five_st):
+    """Which pack a row came from is the tree's business, not a column's.
+
+    The CSV still writes the column: a listing saved to disk has no tree
+    beside it, and the old program wrote it too.
+    """
+    labels = [
+        five_st.table.horizontalHeaderItem(column).text()
+        for column in range(five_st.table.columnCount())
+    ]
+    assert labels == list(GRID_COLUMNS)
+    assert "Filename" not in labels
+    assert five_st.table.columnCount() == len(COLUMNS) - 1
 
 
 def test_opening_a_second_pack_adds_to_the_listing(five_st):
@@ -288,12 +303,12 @@ def test_sorting_a_column_moves_the_whole_row(five_st):
 
 
 def test_the_short_columns_snap_to_the_text_they_hold(five_st):
-    """KUID through Region fit themselves; Era, Description and Filename do not."""
+    """KUID through Region fit themselves; Era and Description do not."""
     header = five_st.table.horizontalHeader()
     for name in ("KUID", "Username", "Kind", "Class", "Build", "Region"):
         mode = header.sectionResizeMode(COLUMNS.index(name))
         assert mode == QHeaderView.ResizeMode.ResizeToContents, name
-    for name in ("Era", "Description", "Filename"):
+    for name in ("Era", "Description"):
         assert header.sectionResizeMode(COLUMNS.index(name)) == QHeaderView.ResizeMode.Interactive, name
 
 
@@ -338,8 +353,8 @@ def test_typing_in_the_filter_box_leaves_only_matching_rows(five_st):
 def test_the_filter_looks_in_every_column_by_default(five_st):
     five_st.filter_bar.filter_field.setText("scenery")
     assert five_st.lbl_count.text() == "2 of 5 assets."
-    five_st.filter_bar.filter_field.setText("5st.cdp")
-    assert five_st.lbl_count.text() == "5 assets."
+    five_st.filter_bar.filter_field.setText("1950s")
+    assert five_st.lbl_count.text() == "2 of 5 assets."  # only the Era column says it
 
 
 def test_the_filter_does_not_care_about_letters(five_st):
@@ -361,7 +376,7 @@ def test_the_dropdown_offers_every_column_and_all_columns_first(five_st):
         five_st.filter_bar.columns.itemText(index)
         for index in range(five_st.filter_bar.columns.count())
     ]
-    assert items == ["All columns"] + list(COLUMNS)
+    assert items == ["All columns"] + list(GRID_COLUMNS)
 
 
 def test_the_clear_button_empties_the_box_and_the_filter(five_st, qapp):
@@ -568,6 +583,116 @@ def test_the_files_filter_leaves_the_listing_alone(five_st):
     assert five_st.table.rowCount() == 5
     assert not five_st.table.isRowHidden(0)
     assert five_st.lbl_count.text() == "5 assets."
+
+
+# ---------------------------------------------------------------------------
+# a pick in the tree narrows the listing to that file
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def two_packs(five_st):
+    """A window with both samples open: the listing has six assets, two files."""
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    assert five_st.lbl_count.text() == "6 assets."
+    return five_st
+
+
+def branch(window, name):
+    """The tree's branch for an opened file, by the name it shows."""
+    root = window.file_tree.topLevelItem(0)
+    for row in range(root.childCount()):
+        if root.child(row).text(0) == name:
+            return root.child(row)
+    raise AssertionError(f"no branch called {name}")
+
+
+def picked(window, item):
+    """The window told a branch was clicked, as the tree does on a real click."""
+    window.file_tree.itemClicked.emit(item, 0)
+
+
+def test_picking_a_file_shows_only_that_files_assets(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+    for row in range(two_packs.table.rowCount()):
+        if not two_packs.table.isRowHidden(row):
+            assert two_packs.table.asset_at(row).source.name == "5st.cdp"
+
+
+def test_picking_the_other_file_shows_the_other_assets(two_packs):
+    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
+    assert two_packs.lbl_count.text() == "1 of 6 assets."
+    shown = [
+        two_packs.table.asset_at(row).kuid_text
+        for row in range(two_packs.table.rowCount())
+        if not two_packs.table.isRowHidden(row)
+    ]
+    assert shown == ["<kuid:393457:13>"]
+
+
+def test_picking_anything_under_a_file_narrows_to_that_file(two_packs):
+    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    picked(two_packs, bogey)  # the kuid itself
+    assert two_packs.lbl_count.text() == "1 of 6 assets."
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+    folder = branch(two_packs, "5st.cdp").child(1).child(0)  # the "b" folder
+    assert folder.text(0) == "b"
+    picked(two_packs, folder)
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+    picked(two_packs, folder.child(0))  # one file inside it
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+
+
+def test_picking_the_root_shows_every_opened_file_again(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, two_packs.file_tree.topLevelItem(0))
+    assert two_packs.lbl_count.text() == "6 assets."
+    assert not any(two_packs.table.isRowHidden(row) for row in range(6))
+
+
+def test_picking_a_file_says_so_in_the_status_line(two_packs):
+    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
+    assert two_packs.lbl_status.text() == "Only the assets from kuid 393457 13.cdp."
+    picked(two_packs, two_packs.file_tree.topLevelItem(0))
+    assert two_packs.lbl_status.text() == "Every opened file."
+
+
+def test_a_picked_file_and_a_written_filter_narrow_the_listing_together(two_packs):
+    two_packs.filter_bar.filter_field.setText("track")
+    assert two_packs.lbl_count.text() == "3 of 6 assets."
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    assert two_packs.lbl_count.text() == "3 of 6 assets."
+    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
+    assert two_packs.lbl_count.text() == "0 of 6 assets."
+    two_packs.filter_bar.filter_field.setText("bogey")
+    assert two_packs.lbl_count.text() == "1 of 6 assets."
+
+
+def test_a_picked_file_survives_a_sort(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    two_packs.table.sortItems(1)
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+
+
+def test_opening_a_file_bring_back_the_whole_listing(two_packs):
+    """The pack just opened is the one the eyes want, so nothing is shut out."""
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    two_packs.open_path(str(SAMPLES / "5st.cdp"))
+    assert two_packs.lbl_count.text() == "11 assets."
+
+
+def test_close_all_forgets_the_picked_file(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    two_packs.close_all()
+    two_packs.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    assert two_packs.lbl_count.text() == "1 assets."
+
+
+def test_picking_an_asset_selects_its_row_in_the_narrowed_listing(two_packs):
+    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    picked(two_packs, bogey)
+    assert two_packs.table.current_asset().kuid_text == "<kuid:393457:13>"
+    assert two_packs.lbl_count.text() == "1 of 6 assets."
 
 
 # ---------------------------------------------------------------------------

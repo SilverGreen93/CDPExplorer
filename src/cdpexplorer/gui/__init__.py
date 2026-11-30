@@ -3,7 +3,7 @@
 The pieces are split so each can be read on its own:
 
 ``resources.py``        the app's own strings, and its icon
-``table.py``            the listing: columns, selection, searching
+``table.py``            the listing: columns, selection, the two filters
 ``window.py``           the window: menus, drag & drop, status bar
 ``extract.py``          writing assets out, in a worker thread
 ``settings_dialog.py``  how exported files are named and when they are kept

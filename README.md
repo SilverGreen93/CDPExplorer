@@ -120,11 +120,11 @@ cdpexplorer 5st.cdp --name-parts username --on-existing overwrite
 
 ## GUI
 
-The window is one table: a row per asset, the nine columns across the top, a
+The window is one table: a row per asset, eight columns across the top, a
 pack's assets in the order the pack holds them until a column header is clicked.
-Add packs as many times as you like - the listing grows, and the Filename column
-says which pack each row came from. Nothing is written to disk unless a menu
-item asks for it.
+Add packs as many times as you like - the listing grows, and the tree down the
+left says which pack each row came from. Nothing is written to disk unless a
+menu item asks for it.
 
 - **File**: Add CDP... (Ctrl+O), Export as CSV... (Ctrl+E), Close all (Ctrl+W),
   Exit. A `.cdp` or `.chump` dropped anywhere on the window is the same as
@@ -139,14 +139,17 @@ item asks for it.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
-  their widest entry needs; Era, Description and Filename you can resize by
-  hand, and Filename soaks up whatever width is left over.
+  their widest entry needs; Era and Description you can resize by hand, and
+  Description soaks up whatever width is left over. The grid has no Filename
+  column - a saved CSV still writes one, because a file has no tree beside it.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
   kuid the files and folders the asset carries, in the order the pack lists
-  them. Picking an asset's kuid in the tree selects its row in the listing
-  (and shows it again if the filter had tucked it away). The tree follows
-  the listing - open a file or Close all and it is rebuilt to match.
+  them. Picking a file - or anything under it, a kuid, a folder, one file
+  inside an asset - narrows the listing to that one pack; picking the root
+  shows every opened file again. Picking an asset's kuid also selects its
+  row. The tree follows the listing - open a file or Close all and it is
+  rebuilt to match, and a pack you open after picking one is shown whole.
 - "Filter files:" above the tree hides the branches its text does not name -
   a file, a kuid, a folder or one file inside an asset - and opens the branch
   down to whatever it does name, so a match is never shut away. Clearing it
@@ -156,7 +159,7 @@ item asks for it.
   says what you type, and it acts on every keystroke - nothing to apply,
   nothing to re-run. An X inside the box empties it and brings the whole
   listing back. "Apply on" picks where the text is looked for: any one of the
-  nine columns, or (the default) all of them at once. The filter is
+  eight columns, or (the default) all of them at once. The filter is
   case-insensitive, and a newly opened file's rows fall under whatever filter
   is already written.
 - The status line says what was read and what could not be; the corner shows
@@ -186,7 +189,8 @@ same thing on any machine.
 
 ```
 src/cdpexplorer/chump.py       the .cdp reader and writer: read_assets, write_chump
-src/cdpexplorer/asset.py       Asset: the tags a row shows, and the nine columns
+src/cdpexplorer/asset.py       Asset: the tags a row shows; nine columns
+                               for a CSV, eight for the grid
 src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
 src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
@@ -199,7 +203,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         288 tests
+tests/                         299 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

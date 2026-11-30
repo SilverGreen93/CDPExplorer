@@ -14,8 +14,9 @@ the tree exactly as its branches were opened before.
 
 The tree follows the listing: it is rebuilt from the same assets the table
 shows whenever a file is opened or closed, so the two can never disagree.
-Picking an asset's kuid in the tree is a way to find it in the listing,
-which is the one thing here worth doing back.
+And a pick answers back: anything under a file - the file, a kuid, a folder,
+one texture - narrows the listing to that one pack, the root opens it back
+to every pack, and a kuid picks its row as well.
 """
 
 from __future__ import annotations
@@ -40,12 +41,20 @@ ROOT_LABEL = "All opened files"
 #: what an asset's own item remembers: its kuid as the listing spells it
 _KUID_ROLE = Qt.ItemDataRole.UserRole
 
+#: what a file's own item remembers: the path it was read from, which is how
+#: a pick in the tree tells the listing which pack to show
+_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 1
+
 
 class FileTree(QTreeWidget):
     """The read-only tree of opened files, their assets and their contents."""
 
     #: the kuid of the asset somebody picked, for the window to select in the listing
     asset_chosen = pyqtSignal(str)
+
+    #: the file the picked branch hangs under, empty for the root: what the
+    #: listing narrows itself to
+    file_chosen = pyqtSignal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -80,6 +89,7 @@ class FileTree(QTreeWidget):
                 name = asset.source.name if asset.source else "(unknown)"
                 file_item = QTreeWidgetItem(self._root, [name])
                 file_item.setToolTip(0, str(asset.source))
+                file_item.setData(0, _SOURCE_ROLE, str(asset.source))
                 file_item.setExpanded(True)
                 files[asset.source] = file_item
             self._add_asset(file_item, asset)
@@ -186,10 +196,34 @@ class FileTree(QTreeWidget):
             QTreeWidgetItem(parent, [parts[-1]])
 
     def _clicked(self, item: QTreeWidgetItem, _column: int) -> None:
-        """A picked asset's kuid asks the window for that row in the listing."""
+        """What a pick asks of the window: the pack to show, the asset to select.
+
+        Anything under a file names that file - the file itself, an asset's
+        kuid, a folder, one texture inside an asset - because the question
+        the eyes asked was "which pack is this from?".  The root names no
+        file, which is how the whole listing comes back.
+        """
+        source = item.data(0, _SOURCE_ROLE)
+        if source is None and item is not self._root:
+            source = self._owning_file(item)
+        self.file_chosen.emit(str(source or ""))
         kuid = item.data(0, _KUID_ROLE)
         if kuid:
             self.asset_chosen.emit(str(kuid))
+
+    def _owning_file(self, item: QTreeWidgetItem) -> str:
+        """The file a branch deeper than the file itself belongs to.
+
+        Up to the child of the root, which is the file's own branch; the
+        root has no file of its own, and says so with an empty name.
+        """
+        parent = item.parent()
+        while parent is not None and parent is not self._root:
+            item = parent
+            parent = item.parent()
+        if parent is None:
+            return ""
+        return str(item.data(0, _SOURCE_ROLE) or "")
 
 
 class TreeFilterBar(QWidget):

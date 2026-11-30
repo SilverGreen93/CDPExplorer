@@ -19,6 +19,7 @@ from .kuid import Kuid
 __all__ = [
     "Asset",
     "COLUMNS",
+    "GRID_COLUMNS",
     "DEFAULT_TRAINS_BUILD",
     "COL_KUID",
     "COL_USERNAME",
@@ -101,12 +102,20 @@ class Asset:
             str(self.source),
         ]
 
+    def grid_row(self) -> list[str]:
+        """The asset as the window's grid shows it: a row without Filename."""
+        return self.row()[:COL_FILENAME]
+
 
 #: the columns a listing has, in order
 COLUMNS = ("KUID", "Username", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename")
 
 #: the columns a row is read back by, named as the old tool named them
 COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION, COL_ERA, COL_DESCRIPTION, COL_FILENAME = range(len(COLUMNS))
+
+#: the columns the window's grid has: the listing without Filename, because
+#: the file tree down the left already says which pack an asset came from
+GRID_COLUMNS = COLUMNS[:COL_FILENAME]
 
 _BUILD_NUMBER_START = re.compile(r"[+-]?\d*\.?\d+")
 

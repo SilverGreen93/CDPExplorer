@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..asset import COLUMNS
+from ..asset import GRID_COLUMNS
 from .table import AssetTable
 
 __all__ = ["FilterBar"]
@@ -58,7 +58,7 @@ class FilterBar(QWidget):
         layout.addWidget(QLabel("Apply on", self))
         self.columns = QComboBox(self)
         self.columns.addItem(ALL_COLUMNS)
-        self.columns.addItems(COLUMNS)
+        self.columns.addItems(GRID_COLUMNS)
         self.columns.setToolTip("Filter every column at once, or just the one you pick")
         layout.addWidget(self.columns)
 

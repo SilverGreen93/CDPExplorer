@@ -82,6 +82,7 @@ class CdpWindow(QMainWindow):
         # listing, on a splitter of its own so a person can widen it when an
         # asset holds a folder called "block2-block5_a.texture.txt"
         self.file_tree = FileTree()
+        self.file_tree.file_chosen.connect(self._show_file)
         self.file_tree.asset_chosen.connect(
             lambda kuid: self.table.select_asset(kuid)
         )
@@ -205,6 +206,10 @@ class CdpWindow(QMainWindow):
             QMessageBox.warning(self, DISPLAY_NAME, str(exc))
             return False
         self.table.add_assets(assets)
+        # a file just opened is a file the eyes want to see, so the listing
+        # stops showing only the pack the tree had picked; the box above the
+        # listing keeps whatever it holds
+        self.table.set_file_filter("")
         self.file_tree.set_assets(self.table.assets)
         self.show_count()
         self.status_message(f"{len(assets)} assets from {Path(path).name}.")
@@ -359,6 +364,21 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     # the small things
     # ------------------------------------------------------------------
+    def _show_file(self, source: str) -> None:
+        """Narrow the listing to one pack, or to every pack when it is empty.
+
+        The tree asked: picking a file, an asset, a folder or one file inside
+        an asset all say "this pack", and picking the root says "them all".
+        Only the listing's own filter is touched, never the box above it, so
+        a filter written there stays exactly as it was written.
+        """
+        self.table.set_file_filter(source)
+        self.show_count()
+        if source:
+            self.status_message(f"Only the assets from {Path(source).name}.")
+        else:
+            self.status_message("Every opened file.")
+
     def status_message(self, text: str) -> None:
         self.lbl_status.setText(text)
 

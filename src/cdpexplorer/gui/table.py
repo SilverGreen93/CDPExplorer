@@ -1,4 +1,4 @@
-"""The listing: one row per asset, sorted and searchable.
+"""The listing: one row per asset, sorted and filtered.
 
 The table only ever shows what :func:`cdpexplorer.chump.read_assets` returned,
 in the order it returned them unless the person has clicked a column header.
@@ -7,10 +7,16 @@ of its asset in the list it came from: :meth:`asset_at` and
 :meth:`selected_assets` go by that number rather than by the row on screen, and
 a sort cannot mix an extract up with the wrong asset.
 
-Filtering hides rows rather than removing them, so the listing stays exactly
-as it was and clearing the filter shows everything again; the filter lives in
-the box above the table (:mod:`.filter`) and this class only remembers and
-re-applies it.
+It shows :data:`cdpexplorer.asset.GRID_COLUMNS`, which is the listing without
+the Filename column: the file tree down the left of the window says which pack
+a row came from, and a CSV keeps the column because a saved file has no tree
+beside it.
+
+Two filters, anded. The box above the table (:mod:`.filter`) matches text in
+the columns; :meth:`set_file_filter` shows one pack's assets because something
+in the tree (:mod:`.tree`) was picked. Both hide rows rather than removing
+them, and both are remembered, so the listing stays as it was and clearing a
+filter shows everything again.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView
 
 from ..asset import (
-    COLUMNS,
+    GRID_COLUMNS,
     Asset,
     COL_BUILD,
     COL_CLASS,
@@ -67,8 +73,8 @@ class AssetTable(QTableWidget):
     """The table of assets, with the selection and searching a listing needs."""
 
     def __init__(self) -> None:
-        super().__init__(0, len(COLUMNS))
-        self.setHorizontalHeaderLabels(COLUMNS)
+        super().__init__(0, len(GRID_COLUMNS))
+        self.setHorizontalHeaderLabels(GRID_COLUMNS)
         self.verticalHeader().setVisible(False)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -93,6 +99,8 @@ class AssetTable(QTableWidget):
         self.filter_text = ""
         #: which column that filter looks in, None for every column at once
         self.filter_column: int | None = None
+        #: the one file whose assets are shown, empty for every opened file
+        self.file_filter = ""
 
     def sizeHintForColumn(self, column: int) -> int:
         """The width an auto-fit column asks the header for.
@@ -124,6 +132,7 @@ class AssetTable(QTableWidget):
     def clear_assets(self) -> None:
         """Empty the listing."""
         self.assets = []
+        self.file_filter = ""  # the file it narrowed to is gone with them
         self._rebuild()
 
     def _rebuild(self) -> None:
@@ -131,7 +140,7 @@ class AssetTable(QTableWidget):
         self.setSortingEnabled(False)
         self.setRowCount(len(self.assets))
         for row, asset in enumerate(self.assets):
-            for column, value in enumerate(asset.row()):
+            for column, value in enumerate(asset.grid_row()):
                 item = _NameItem(value)
                 item.setData(_ASSET_INDEX, row)
                 if column:
@@ -194,8 +203,27 @@ class AssetTable(QTableWidget):
         self.apply_filter()
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
+    def set_file_filter(self, source: str) -> int:
+        """Show only the assets read out of one file; empty means all of them.
+
+        This is the half of the filtering the tree on the left decides: pick
+        a file - or anything under it, a kuid, a folder, one texture - and
+        the listing narrows to that pack; pick "All opened files" and the
+        whole listing is back.  It is remembered like the text filter, so a
+        sort or a rebuild keeps the listing narrowed to the same file.
+        """
+        self.file_filter = source
+        self.apply_filter()
+        return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
+
     def apply_filter(self) -> None:
-        """Hide the rows the remembered filter does not match; empty shows all."""
+        """Hide the rows the two filters do not both agree on.
+
+        A row is on screen when it came from the file the tree picked, and
+        when its text says what the box above the listing holds: the two
+        filters are anded, because a pick in the tree says which pack and
+        the box says what inside it.
+        """
         needle = self.filter_text.casefold()
         columns = (
             range(self.columnCount())
@@ -203,6 +231,9 @@ class AssetTable(QTableWidget):
             else [self.filter_column]
         )
         for row in range(self.rowCount()):
+            if not self._from_the_picked_file(row):
+                self.setRowHidden(row, True)
+                continue
             if not needle:
                 self.setRowHidden(row, False)
                 continue
@@ -211,6 +242,13 @@ class AssetTable(QTableWidget):
                 for column in columns
             )
             self.setRowHidden(row, not shown)
+
+    def _from_the_picked_file(self, row: int) -> bool:
+        """Whether a row belongs to the file the tree has narrowed to."""
+        if not self.file_filter:
+            return True
+        asset = self.asset_at(row)
+        return asset is not None and str(asset.source) == self.file_filter
 
     # ------------------------------------------------------------------
     # the clipboard
