@@ -22,6 +22,7 @@ import pytest
 from cdpexplorer import __version__
 from cdpexplorer.chump import read_assets
 from cdpexplorer.cli import main
+from cdpexplorer.export import asset_list_text
 
 SAMPLES = Path(__file__).parent / "test_files"
 
@@ -132,6 +133,65 @@ def test_the_report_of_a_run_never_mixes_with_its_data(tmp_path, capsys):
     assert captured.out == ""
     assert "5 assets read from 5st.cdp." in captured.err
     assert "5 saved" in captured.err
+
+
+def test_the_asset_list_is_one_line_per_asset(capsys, tmp_path):
+    """``--list`` is the window's Export Asset list: kuid, then the name."""
+    pack = copy("5st.cdp", tmp_path)
+    assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "--list"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "<kuid:303030:10091> Al_trava_1",
+        "<kuid:5699:3200131> 0wires 0 pylons cat bridge1",
+        "<kuid:303030:10092> Al_trava_2",
+        "<kuid:5699:320014> 0wires 0 pylons cat bridge2",
+        "<kuid:5699:223000> 1w ancor",
+    ]
+
+
+def test_the_asset_list_is_the_same_words_the_window_writes(tmp_path):
+    """One function behind both, so the two listings cannot drift apart."""
+    pack = copy("5st.cdp", tmp_path)
+    target = tmp_path / "assets.txt"
+    given = [str(pack), "-n", "--details", "none", "--kuids", "none", "--list", str(target)]
+    assert main(given) == 0
+
+    assert target.read_text(encoding="utf-8") == asset_list_text(read_assets(pack))
+
+
+def test_the_asset_list_goes_to_the_file_it_was_named(capsys, tmp_path):
+    pack = copy("kuid 393457 13.cdp", tmp_path)
+    target = tmp_path / "assets.txt"
+    assert main([str(pack), "-n", "-q", "--list", str(target)]) == 0
+
+    assert target.read_text(encoding="utf-8") == "<kuid:393457:13> wozek lxd2 268\n"
+    assert capsys.readouterr().out.startswith("KUID,Username,Kind")
+
+
+def test_a_dash_with_the_asset_list_names_stdout(capsys, tmp_path):
+    pack = copy("kuid 393457 13.cdp", tmp_path)
+    assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "--list", "-"]) == 0
+    assert capsys.readouterr().out.strip() == "<kuid:393457:13> wozek lxd2 268"
+
+
+def test_the_asset_list_is_not_there_until_it_is_asked_for(capsys, tmp_path):
+    """The two older listings come by default; this one waits to be asked."""
+    pack = copy("kuid 393457 13.cdp", tmp_path)
+    assert main([str(pack), "-n", "-q"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("KUID,Username,Kind")
+    assert "<kuid:393457:13> wozek lxd2 268" not in lines
+    assert lines[-1] == "<kuid:393457:13>"
+
+
+def test_the_asset_list_can_be_asked_for_by_itself(capsys, tmp_path):
+    pack = copy("5st.cdp", tmp_path)
+    assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "-l"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.count("\n") == 5
+    assert out.startswith("<kuid:303030:10091> Al_trava_1")
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +327,7 @@ def test_the_help_says_where_each_output_goes(capsys):
         main(["--help"])
     assert raised.value.code == 0
     out = capsys.readouterr().out
-    for switch in ["--output", "--details", "--kuids", "--name-parts", "--on-existing", "--no-extract"]:
+    for switch in ["--output", "--details", "--kuids", "--list", "--name-parts", "--on-existing", "--no-extract"]:
         assert switch in out
 
 

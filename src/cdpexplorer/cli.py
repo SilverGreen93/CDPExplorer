@@ -4,16 +4,20 @@ Everything the window can do with a pack, in one line, for the cases where a
 line is shorter than a window: checking what is in a pack, handing a listing to
 another program, pulling a hundred assets out of a download folder.
 
-The three outputs each have a home of their own:
+The outputs each have a home of their own:
 
     assets      the assets, one CDP file each, into ``--output`` (default: the
                 folder the pack itself is in)
     --details   the listing as CSV: into the file named, to stdout with no name
                 or ``-``, and left out entirely with the switch off or ``none``
     --kuids     the kuid list, same three answers
+    --list      the asset list - one line per asset, its kuid then its name, as
+                the window's Export Asset list writes it - same three answers,
+                but skipped until the switch is given
 
 so ``CDPExplorerCLI test.cdp --details out.csv --kuids kuids.txt`` leaves stdout
-empty while ``CDPExplorerCLI test.cdp --details`` hands the CSV down a pipe.
+empty while ``CDPExplorerCLI test.cdp --details`` hands the CSV down a pipe, and
+``CDPExplorerCLI test.cdp -n --list`` says what is in the pack by name.
 What was read and written is reported on stderr, never on stdout, so stdout
 stays exactly the data that was asked for.
 
@@ -30,7 +34,7 @@ from pathlib import Path
 from . import __version__
 from .asset import Asset
 from .chump import ChumpError, SavePolicy, read_assets
-from .export import csv_text, kuid_list_text, write_listing
+from .export import asset_list_text, csv_text, kuid_list_text, write_listing
 from .extraction import extract_to
 from .filenames import NameStyle
 from .settings import PART_CHOICES
@@ -73,8 +77,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # The listings come first: they are the cheap answer, and printing them
     # before a long extraction keeps them readable at the top of the screen.
+    # The asset list is the one switch of the three that stays out of the way
+    # until it is asked for, because it is the odd one out in shape - one line
+    # per asset, kuid then name - and a run that only wants the pack unpacked
+    # should not find a page of names on stdout.
     problems += _send_listing(csv_text(assets), args.details, "listing", args.quiet)
     problems += _send_listing(kuid_list_text(assets), args.kuids, "kuid list", args.quiet)
+    problems += _send_listing(
+        asset_list_text(assets), args.asset_list, "asset list", args.quiet
+    )
 
     if not args.no_extract:
         problems += _extract(assets, source, args, style)
@@ -116,6 +127,18 @@ def _parser() -> argparse.ArgumentParser:
         metavar="TXT",
         help="write the kuid list here; with no name or '-' it goes to stdout, "
         "and 'none' skips it",
+    )
+    parser.add_argument(
+        "-l",
+        "--list",
+        dest="asset_list",
+        nargs="?",
+        const="",
+        default="none",
+        metavar="TXT",
+        help="write the asset list - one line per asset, its kuid then its "
+        "name - here; with no name or '-' it goes to stdout, and 'none' skips "
+        "it (default: skipped)",
     )
     parser.add_argument(
         "-n",
@@ -167,7 +190,9 @@ def _send_listing(text: str, destination: str | None, what: str, quiet: bool) ->
     if destination and destination.strip().lower() == "none":
         return 0
     if not destination or destination.strip() == "-":
-        sys.stdout.write(text + "\n")
+        # the text keeps whatever line ending it already has, so a listing that
+        # ends its last line does not print a blank one after itself
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
         return 0
     try:
         write_listing(destination, text)

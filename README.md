@@ -47,7 +47,7 @@ Prebuilt Windows builds come as a portable zip and a per-user MSI; Linux gets
 ## Command line
 
 ```
-usage: CDPExplorerCLI [-h] [-o DIR] [-d [CSV]] [-k [TXT]] [-n]
+usage: CDPExplorerCLI [-h] [-o DIR] [-d [CSV]] [-k [TXT]] [-l [TXT]] [-n]
                       [--name-parts PARTS] [--underscores] [--kuid2]
                       [--on-existing {rename,overwrite,skip}] [-q] [-v] [-V]
                       [cdp]
@@ -65,6 +65,9 @@ options:
                         '-' it goes to stdout, and 'none' skips it
   -k, --kuids [TXT]     write the kuid list here; with no name or '-' it goes
                         to stdout, and 'none' skips it
+  -l, --list [TXT]      write the asset list - one line per asset, its kuid
+                        then its name - here; with no name or '-' it goes to
+                        stdout, and 'none' skips it (default: skipped)
   -n, --no-extract      only list the pack, and write no asset files
   --name-parts PARTS    comma separated parts of an extracted file's name,
                         chosen from KUID, build, username, (none) (default:
@@ -92,6 +95,12 @@ folder the pack is in and prints both listings on stdout.
   writes a file, no name or `-` writes to stdout, `none` skips it. With neither
   switch given, both go to stdout - so `cdpexplorer 5st.cdp -k -` is "kuids on
   stdout", and `cdpexplorer 5st.cdp -k` means the same.
+- **`-l` / `--list`** is the third listing, the one the window's **Export Asset
+  list...** writes: one line per asset, its kuid then the name a person calls it
+  by - `<kuid:303030:10091> Al_trava_1`. Same three answers as the others, but
+  it waits to be asked for, so an ordinary run does not end with a page of
+  names: `cdpexplorer 5st.cdp -n --list` says what is in the pack, and
+  `--list assets.txt` puts the same in a file beside the CSV and the kuids.
 - **`-n`** lists and writes no asset files, which is what you want when the
   listing is the point: `cdpexplorer 5st.cdp -n -d listing.csv`.
   `--name-parts` decides what an extracted file is called, from `KUID`,
@@ -112,6 +121,7 @@ folder the pack is in and prints both listings on stdout.
 ```
 cdpexplorer 5st.cdp                                   # extract, list on stdout
 cdpexplorer 5st.cdp -n -d - -k -                      # look, write nothing
+cdpexplorer 5st.cdp -n --list                         # kuid and name, one line each
 cdpexplorer 5st.cdp -n -d listing.csv -k kuids.txt    # two files, no extracting
 cdpexplorer 5st.cdp -o D:\temp                        # extract to D:\temp
 cdpexplorer 5st.cdp --name-parts KUID,username --underscores
@@ -221,7 +231,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         326 tests
+tests/                         332 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
