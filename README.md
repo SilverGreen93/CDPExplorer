@@ -15,8 +15,7 @@ Features:
   exports and its extraction, without reaching up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose
-- Reads several packs into one listing, remembers the last six it read under
-  File > Open, and says what it could not read
+- Reads several packs into one listing, and says what it could not read
 - Exports the listing, or the rows you picked out of it, as CSV
 - Comes as a window and as a command line, both doing the same thing
 
@@ -135,14 +134,6 @@ menu item asks for it.
   window is the same as Open file..., and a pack named on the command line is
   read before the window even appears, which is what "Open with CDP Explorer"
   does.
-- **File > Open** holds the last six packs read, by name, newest first - which
-  is what makes "and the other one from that folder" one click. Picking one
-  whose rows are already on screen narrows the listing to it: the file is not
-  read a second time and nothing else is thrown away. Picking one that is not
-  there reads it and adds its rows. The entry of the pack the listing is
-  narrowed to is ticked; Close all leaves the list alone, and "Clear the list"
-  at the bottom of it empties the list without touching the listing. A file
-  that has gone off disk drops out of the list on its own.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
   asset; Settings... (Ctrl+,).
@@ -230,7 +221,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         345 tests
+tests/                         326 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

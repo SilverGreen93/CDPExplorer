@@ -214,19 +214,6 @@ class AssetTable(QTableWidget):
                 return row
         return -1
 
-    def sources(self) -> list[str]:
-        """Which files the rows came from, in the order the listing shows them.
-
-        Every file is named once, however many rows came out of it, because
-        the question this answers is "how many packs are on screen?".
-        """
-        seen: list[str] = []
-        for asset in self.assets:
-            source = str(asset.source)
-            if source not in seen:
-                seen.append(source)
-        return seen
-
     def set_filter(self, text: str, column: int | None = None) -> int:
         """Show only the rows saying ``text``; returns how many do.
 

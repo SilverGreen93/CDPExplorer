@@ -12,9 +12,7 @@ empties it.  Nothing is written anywhere without being asked for.
 
 A right click asks the same questions as the Asset menu, about the thing under
 the cursor: one asset gets its own items, a pack or several rows get the
-listing items, and both get an extraction.  The last six files sit under
-"File > Open" as a way back to them, which is what makes "and the other one in
-that folder too" one click instead of a trip back through the folder.
+listing items, and both get an extraction.
 """
 
 from __future__ import annotations
@@ -74,9 +72,6 @@ _FILE_FILTER = (
 _TXT_FILTER = "Text files (*.txt);;All files (*)"
 _CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
-#: how many files "File > Open" keeps to pick from
-_MAX_RECENT = 6
-
 
 class CdpWindow(QMainWindow):
     """The main window: a listing of assets from one or more CDP files."""
@@ -91,10 +86,6 @@ class CdpWindow(QMainWindow):
 
         self.settings = Settings()
 
-        #: the files read this session, oldest first, for the "File > Open"
-        #: list; a path drops out as soon as its file is gone from disk
-        self.opened: list[Path] = []
-
         self.table = AssetTable()
         # the filter box sits right above the listing, so what it holds is
         # always what the listing below is showing
@@ -104,9 +95,6 @@ class CdpWindow(QMainWindow):
         box.setSpacing(0)
         self.filter_bar = FilterBar(self.table, listing)
         self.filter_bar.refiltered.connect(self.show_count)
-        # the row the cursor is on says which entry of "File > Open" is the
-        # one on screen, in both halves of the window
-        self.filter_bar.marked.connect(self._set_open_entry)
         box.addWidget(self.filter_bar)
         box.addWidget(self.table)
 
@@ -144,7 +132,6 @@ class CdpWindow(QMainWindow):
 
         self.worker: ExtractWorker | None = None
         self._build_menus()
-        self._build_open_menu()
         self._build_status_bar()
         self._restore_size()
 
@@ -161,12 +148,7 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
-        # the "O" of the File menu belongs to the list of opened files, so the
-        # dialog item keeps its own letter on the word "file"
-        self._add(file_menu, "Open &file...", QKeySequence.StandardKey.Open, self.add_files)
-        #: where "File > Open" keeps the files this window has read
-        self.open_menu = file_menu.addMenu("&Open")
-        self.open_menu.menuAction().setVisible(False)
+        self._add(file_menu, "&Open file...", QKeySequence.StandardKey.Open, self.add_files)
         self._add(file_menu, "Export as &CSV...", "Ctrl+E", self.export_csv)
         file_menu.addSeparator()
         self._add(file_menu, "&Close all", "Ctrl+W", self.close_all)
@@ -187,17 +169,6 @@ class CdpWindow(QMainWindow):
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
-
-    def _build_open_menu(self) -> None:
-        """Six items for the files read lately, and a way to empty the list."""
-        self.open_actions: list[QAction] = []
-        for _ in range(_MAX_RECENT):
-            action = QAction(self)
-            action.triggered.connect(lambda _checked=False, entry=None: self._open_entry(entry))
-            self.open_menu.addAction(action)
-            self.open_actions.append(action)
-        self.open_menu.addSeparator()
-        self._add(self.open_menu, "Clear the list", None, self._forget_opened)
 
     def _add(self, menu, text: str, shortcut, slot) -> QAction:
         """One menu item, with its shortcut if it has one."""
@@ -258,7 +229,8 @@ class CdpWindow(QMainWindow):
         try:
             assets = read_assets(path)
         except ChumpError as exc:
-            self._open_failed(path, str(exc))
+            self.status_message(str(exc))
+            QMessageBox.warning(self, DISPLAY_NAME, str(exc))
             return False
         self.table.add_assets(assets)
         # a file just opened is a file the eyes want to see, so the listing
@@ -267,104 +239,11 @@ class CdpWindow(QMainWindow):
         self.table.set_file_filter("")
         self.file_tree.set_assets(self.table.assets)
         self.show_count()
-        self._remember_opened(path)
         self.status_message(f"{len(assets)} assets from {Path(path).name}.")
         return True
 
-    def _remember_opened(self, path: str | Path) -> None:
-        """Put the file at the top of "File > Open"."""
-        full = Path(path)
-        if full in self.opened:
-            self.opened.remove(full)
-        self.opened.append(full)
-        while len(self.opened) > _MAX_RECENT:
-            self.opened.pop(0)
-        self._show_open_list()
-
-    def _forget_opened(self) -> None:
-        """Empty the list; the listing on screen is left where it is."""
-        self.opened.clear()
-        self._show_open_list()
-
-    def _show_open_list(self) -> None:
-        """Fill the six items with what is still on disk, newest first."""
-        self.opened = [path for path in self.opened if path.is_file()]
-        for position, action in enumerate(self.open_actions):
-            if position < len(self.opened):
-                path = self.opened[-1 - position]
-                action.setText(path.name)
-                action.setToolTip(str(path))
-                action.setData(_open_entry(path))
-                action.setVisible(True)
-            else:
-                action.setText("")
-                action.setToolTip("")
-                action.setData(None)
-                action.setCheckable(False)
-                action.setVisible(False)
-        self.open_menu.menuAction().setVisible(bool(self.opened))
-        self._set_open_entry(None)
-
-    def _open_menu_entries(self) -> list[tuple[str, str]]:
-        """What the list shows right now: a name and a full path, newest first.
-
-        Read off the items rather than off :attr:`opened`, because the items
-        are what a person sees and what a click hands back.
-        """
-        return [
-            (action.text(), action.toolTip())
-            for action in self.open_actions
-            if action.text()
-        ]
-
-    def _file_was_opened(self, path: str | Path) -> bool:
-        """Is this a file whose rows are already on screen?"""
-        return any(str(asset.source) == str(path) for asset in self.table.assets)
-
-    def _set_open_entry(self, path: str | Path | None) -> None:
-        """Tick the entry for the file whose rows the listing is showing.
-
-        Nothing is ticked when the listing holds several packs at once, or
-        holds a file that was never opened by hand - one read at startup, or
-        one whose rows have all been filtered out of sight.
-        """
-        chosen = None if path is None else str(path)
-        for action in self.open_actions:
-            if not action.text():
-                continue
-            entry = action.data()
-            action.setCheckable(entry is not None and str(entry[1]) == chosen)
-            if action.isCheckable():
-                action.setChecked(chosen is not None)
-
-    def _open_entry(self, entry) -> None:
-        """One entry of "File > Open" was clicked."""
-        if entry is None:
-            return
-        name, full = entry
-        if self._file_was_opened(full):
-            self._show_file(full)
-            return
-        if self.open_path(full):
-            self.status_message(f"{name} was already listed and opened again.")
-
-    def _open_failed(self, path: str, why: str) -> None:
-        """Say what could not be read, and take the file out of the list."""
-        self.status_message(why)
-        QMessageBox.warning(self, DISPLAY_NAME, why)
-        full = Path(path)
-        if not full.is_file() and full in self.opened:
-            self.opened.remove(full)
-            self._show_open_list()
-
     def close_all(self) -> None:
-        """Empty the listing.
-
-        "File > Open" keeps the files that were read: a listing cleared to make
-        room for something else is no reason to forget where they were.  The
-        "Clear the list" item at the bottom of it does that, and a file that has
-        gone off disk leaves on its own.
-        """
+        """Empty the listing."""
         self.table.clear_assets()
         self.file_tree.set_assets([])
         self.show_count()
@@ -705,13 +584,9 @@ class CdpWindow(QMainWindow):
         an asset all say "this pack", and picking the root says "them all".
         Only the listing's own filter is touched, never the box above it, so
         a filter written there stays exactly as it was written.
-
-        The file's entry in "File > Open" says whether it is the one being
-        shown, and the save dialogs start in its folder.
         """
         self.table.set_file_filter(source)
         self.show_count()
-        self._set_open_entry(source if source else None)
         if source:
             self.status_message(f"Showing only the assets from {Path(source).name}.")
         else:
@@ -726,47 +601,11 @@ class CdpWindow(QMainWindow):
         self.lbl_count.setText(f"{shown} of {total} assets." if shown != total else f"{total} assets.")
 
     def _last_folder(self) -> str:
-        """Where the last file was opened, or the folder of the rows on screen.
-
-        Narrowing the listing to one file moves the save dialogs there: after
-        picking that file, that is where its extraction belongs.  A listing of
-        several files, or none, starts where the newest file that was opened
-        sits - or in the home folder before there has been one.
-        """
-        entry = self._last_file()
-        if entry is not None:
-            return str(entry.parent) if entry.parent else "."
+        """The folder of the most recently opened file, or the home folder."""
         for asset in reversed(self.table.assets):
             if asset.source and asset.source.parent:
                 return str(asset.source.parent)
         return str(Path.home())
-
-    def _last_file(self) -> Path | None:
-        """The file the last file was opened from.
-
-        None when nothing points at a single one: an empty listing, or a
-        listing showing several packs at once.  A listing narrowed to one pack
-        counts as pointing at it, whichever way it came to be narrowed.
-        """
-        if self.table.file_filter:
-            return Path(self.table.file_filter)
-        if len(self.opened) == 1:
-            return self.opened[0]
-        sources = self.table.sources()
-        if len(sources) == 1:
-            return Path(sources[0])
-        return None
-
-
-def _open_entry(path: Path) -> tuple[str, str]:
-    """What one entry of the list remembers: a name to show, a file to open.
-
-    The name is not a full path.  With a file picked out of a folder full of
-    packs, the name is already what says which of them it was, and a whole
-    path does not fit in a menu; it stays in the entry's tooltip and in the
-    status message.
-    """
-    return path.name, str(path)
 
 
 def _rows_of(assets: list[Asset]) -> str:
