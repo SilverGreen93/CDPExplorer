@@ -164,14 +164,24 @@ class AssetTable(QTableWidget):
         return self.asset_at(self.currentRow())
 
     def selected_assets(self) -> list[Asset]:
-        """Every asset with a selected row, in the order the files listed them."""
-        indexes = self.selectionModel().selectedRows()
+        """Every asset with a selected row, in the order the rows are shown.
+
+        The order of the rows is what a person looked at and dragged across,
+        so it is the order a copied or saved list comes back in - not the order
+        the packs happened to list their assets.
+        """
         rows = set()
-        for index in indexes:
-            item = self.item(index.row(), 0)
-            if item is not None:
-                rows.add(item.data(_ASSET_INDEX))
-        return [asset for index, asset in enumerate(self.assets) if index in rows]
+        for index in self.selectionModel().selectedRows():
+            if self.item(index.row(), 0) is not None:
+                rows.add(index.row())
+        chosen: list[Asset] = []
+        for row in range(self.rowCount()):
+            if row not in rows:
+                continue
+            asset = self.asset_at(row)
+            if asset is not None:
+                chosen.append(asset)
+        return chosen
 
     # ------------------------------------------------------------------
     # filtering
@@ -190,6 +200,32 @@ class AssetTable(QTableWidget):
                 self.scrollToItem(item)
                 return True
         return False
+
+    def row_for_kuid(self, kuid_text: str) -> int:
+        """The row whose kuid is ``kuid_text``, or -1 when none is.
+
+        The row is not shown or selected: this only says where it is, which is
+        what a right click in the file tree asks - which asset does this
+        branch stand for?
+        """
+        for row in range(self.rowCount()):
+            item = self.item(row, COL_KUID)
+            if item is not None and item.text() == kuid_text:
+                return row
+        return -1
+
+    def sources(self) -> list[str]:
+        """Which files the rows came from, in the order the listing shows them.
+
+        Every file is named once, however many rows came out of it, because
+        the question this answers is "how many packs are on screen?".
+        """
+        seen: list[str] = []
+        for asset in self.assets:
+            source = str(asset.source)
+            if source not in seen:
+                seen.append(source)
+        return seen
 
     def set_filter(self, text: str, column: int | None = None) -> int:
         """Show only the rows saying ``text``; returns how many do.

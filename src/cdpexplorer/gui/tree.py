@@ -33,17 +33,19 @@ from PyQt6.QtWidgets import (
 
 from ..asset import Asset
 
-__all__ = ["FileTree", "TreeFilterBar", "ROOT_LABEL"]
+__all__ = ["ASSET_KUID_ROLE", "FILE_SOURCE_ROLE", "FileTree", "TreeFilterBar", "ROOT_LABEL"]
 
 #: the tree's fixed root: everything opened hangs under it
 ROOT_LABEL = "All opened files"
 
-#: what an asset's own item remembers: its kuid as the listing spells it
-_KUID_ROLE = Qt.ItemDataRole.UserRole
+#: what an asset's own item remembers: its kuid as the listing spells it.  The
+#: window reads it too, to find a branch's asset in the listing.
+ASSET_KUID_ROLE = Qt.ItemDataRole.UserRole
 
-#: what a file's own item remembers: the path it was read from, which is how
-#: a pick in the tree tells the listing which pack to show
-_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 1
+#: what a file's own item remembers: the path it was read from, which is how a
+#: pick in the tree tells the listing which pack to show, and how a right
+#: click on the branch knows which rows are its own
+FILE_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 class FileTree(QTreeWidget):
@@ -89,7 +91,7 @@ class FileTree(QTreeWidget):
                 name = asset.source.name if asset.source else "(unknown)"
                 file_item = QTreeWidgetItem(self._root, [name])
                 file_item.setToolTip(0, str(asset.source))
-                file_item.setData(0, _SOURCE_ROLE, str(asset.source))
+                file_item.setData(0, FILE_SOURCE_ROLE, str(asset.source))
                 file_item.setExpanded(True)
                 files[asset.source] = file_item
             self._add_asset(file_item, asset)
@@ -180,7 +182,7 @@ class FileTree(QTreeWidget):
     def _add_asset(self, file_item: QTreeWidgetItem, asset: Asset) -> None:
         """The asset's kuid, and under it every file and folder it holds."""
         kuid_item = QTreeWidgetItem(file_item, [asset.kuid_text])
-        kuid_item.setData(0, _KUID_ROLE, asset.kuid_text)
+        kuid_item.setData(0, ASSET_KUID_ROLE, asset.kuid_text)
         folders: dict[str, QTreeWidgetItem] = {}
         for path in asset.contents:
             parts = path.split("/")
@@ -203,11 +205,11 @@ class FileTree(QTreeWidget):
         the eyes asked was "which pack is this from?".  The root names no
         file, which is how the whole listing comes back.
         """
-        source = item.data(0, _SOURCE_ROLE)
+        source = item.data(0, FILE_SOURCE_ROLE)
         if source is None and item is not self._root:
             source = self._owning_file(item)
         self.file_chosen.emit(str(source or ""))
-        kuid = item.data(0, _KUID_ROLE)
+        kuid = item.data(0, ASSET_KUID_ROLE)
         if kuid:
             self.asset_chosen.emit(str(kuid))
 
@@ -223,7 +225,7 @@ class FileTree(QTreeWidget):
             parent = item.parent()
         if parent is None:
             return ""
-        return str(item.data(0, _SOURCE_ROLE) or "")
+        return str(item.data(0, FILE_SOURCE_ROLE) or "")
 
 
 class TreeFilterBar(QWidget):

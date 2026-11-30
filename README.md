@@ -11,10 +11,13 @@ Features:
   kind, class, build, region, era, description and the pack they came from
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
+- Right-click a row, an asset's branch or a whole pack for its copies, its
+  exports and its extraction, without reaching up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose
-- Reads several packs into one listing, and says what it could not read
-- Exports the listing as CSV
+- Reads several packs into one listing, remembers the last six it read under
+  File > Open, and says what it could not read
+- Exports the listing, or the rows you picked out of it, as CSV
 - Comes as a window and as a command line, both doing the same thing
 
 ![CDP Explorer screenshot](screenshot.png)
@@ -132,12 +135,31 @@ menu item asks for it.
   window is the same as Open file..., and a pack named on the command line is
   read before the window even appears, which is what "Open with CDP Explorer"
   does.
+- **File > Open** holds the last six packs read, by name, newest first - which
+  is what makes "and the other one from that folder" one click. Picking one
+  whose rows are already on screen narrows the listing to it: the file is not
+  read a second time and nothing else is thrown away. Picking one that is not
+  there reads it and adds its rows. The entry of the pack the listing is
+  narrowed to is ticked; Close all leaves the list alone, and "Clear the list"
+  at the bottom of it empties the list without touching the listing. A file
+  that has gone off disk drops out of the list on its own.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
   asset; Settings... (Ctrl+,).
 - **Asset**: Copy KUID (Ctrl+C) and Copy asset info (Ctrl+I) for the selected
   rows; Extract as CDP... (Ctrl+X) and Extract all as CDP... (Ctrl+A) write
-  them out, and a double-click on a row is Extract as CDP...
+  them out - one asset asks for the file to write it to, several ask for the
+  folder to write them in - and a double-click on a row is Extract as CDP...
+- A right click asks the same questions about whatever is under the cursor. On
+  one row that is the asset's own menu: Copy KUID, Copy Asset (kuid and name
+  together), Copy Asset details (the row as CSV text) and Extract as individual
+  CDP..., which asks for one file to write. On several rows - or on a file's
+  branch in the tree, or on the root, which means every opened file - it is the
+  listing's menu: the same three copies for the whole group, then Export KUID
+  list and Export Asset list to a `.txt` you name, Export Asset details to a
+  `.csv` with a header row, and Extract as individual CDPs... to a folder. The
+  exports are not on the Asset menu, because they ask about a run of rows and
+  only a click can point at one.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
@@ -205,7 +227,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         301 tests
+tests/                         343 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

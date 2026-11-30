@@ -12,18 +12,43 @@ import csv
 import io
 from pathlib import Path
 
-from .asset import COLUMNS, Asset
+from .asset import COLUMNS, GRID_COLUMNS, Asset
 
-__all__ = ["asset_list_text", "csv_text", "kuid_list_text", "write_csv", "write_listing"]
+__all__ = [
+    "asset_line",
+    "asset_list_text",
+    "csv_rows_text",
+    "csv_text",
+    "kuid_list_text",
+    "write_csv",
+    "write_listing",
+]
 
 
 def csv_text(assets: list[Asset]) -> str:
     """The listing as CSV text, header row first."""
+    return _rows(assets, header=True, columns=COLUMNS)
+
+
+def csv_rows_text(assets: list[Asset], header: bool = False) -> str:
+    """The assets as CSV rows in the grid's columns, so a paste lines up.
+
+    The window's context menu copies and saves these: the grid shows no
+    Filename column, and neither does this.  A whole listing written to a file
+    (:func:`csv_text`) keeps the column, because a saved file has no file tree
+    beside it to say which pack a row came from.
+    """
+    return _rows(assets, header=header, columns=GRID_COLUMNS)
+
+
+def _rows(assets: list[Asset], header: bool, columns: tuple[str, ...]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(COLUMNS)
+    if header:
+        writer.writerow(columns)
+    grid = columns is GRID_COLUMNS
     for asset in assets:
-        writer.writerow(asset.row())
+        writer.writerow(asset.grid_row() if grid else asset.row())
     return buffer.getvalue()
 
 
@@ -56,6 +81,15 @@ def kuid_list_text(assets: list[Asset], separator: str = ",") -> str:
     return separator.join(asset.kuid_text for asset in assets)
 
 
-def asset_list_text(assets: list[Asset]) -> str:
-    """One line per asset: its kuid, then the name a person would call it by."""
-    return "".join(f"{asset.kuid_text} {asset.username}\n" for asset in assets)
+def asset_line(asset: Asset) -> str:
+    """One asset on one line: its kuid, then the name a person calls it by."""
+    return f"{asset.kuid_text} {asset.username}"
+
+
+def asset_list_text(assets: list[Asset], end: str = "\n") -> str:
+    """One line per asset: its kuid, then the name a person would call it by.
+
+    ``end`` is what ends each line: a file written by the command line ends
+    with ``\\n``, while the clipboard is given whatever this system writes.
+    """
+    return "".join(f"{asset_line(asset)}{end}" for asset in assets)

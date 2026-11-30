@@ -26,13 +26,21 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 pytest.importorskip("PyQt6.QtWidgets")
 
-from PyQt6.QtCore import QMimeData, Qt, QUrl  # noqa: E402
+from PyQt6.QtCore import (  # noqa: E402
+    QItemSelection,
+    QItemSelectionModel,
+    QMimeData,
+    QPoint,
+    Qt,
+    QUrl,
+)
 from PyQt6.QtGui import QDropEvent  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QDialogButtonBox,
     QFileDialog,
     QHeaderView,
+    QMenu,
     QMessageBox,
     QTreeWidget,
 )
@@ -722,6 +730,158 @@ def test_picking_an_asset_selects_its_row_in_the_narrowed_listing(two_packs):
 
 
 # ---------------------------------------------------------------------------
+# the files the window has opened, and the list that remembers them
+# ---------------------------------------------------------------------------
+def ticked(window) -> list[str]:
+    """The names of the "File > Open" entries with a tick beside them."""
+    return [action.text() for action in window.open_actions if action.text() and action.isChecked()]
+
+
+def test_the_list_says_nothing_until_a_file_is_opened(window):
+    assert not window.open_menu.menuAction().isVisible()
+    assert window._open_menu_entries() == []
+
+
+def test_the_files_that_were_opened_are_listed_newest_first(two_packs):
+    assert [name for name, _ in two_packs._open_menu_entries()] == [
+        "kuid 393457 13.cdp",
+        "5st.cdp",
+    ]
+
+
+def test_the_list_hangs_under_an_Open_item_of_the_File_menu(two_packs):
+    assert two_packs.open_menu.menuAction().text() == "&Open"
+    assert [action.text() for action in two_packs.open_menu.actions() if action.text()] == [
+        "kuid 393457 13.cdp",
+        "5st.cdp",
+        "Clear the list",
+    ]
+
+
+def test_an_entry_shows_a_name_and_keeps_the_whole_path(two_packs):
+    name, full = two_packs._open_menu_entries()[0]
+    assert name == "kuid 393457 13.cdp"
+    assert Path(full) == SAMPLES / "kuid 393457 13.cdp"
+
+
+def test_the_same_file_opened_twice_is_listed_once(two_packs):
+    two_packs.open_path(str(SAMPLES / "5st.cdp"))
+    assert [name for name, _ in two_packs._open_menu_entries()] == [
+        "5st.cdp",
+        "kuid 393457 13.cdp",
+    ]
+
+
+def test_the_list_holds_six_files_at_most(window, tmp_path):
+    for number in range(8):
+        copy = tmp_path / f"pack {number}.cdp"
+        copy.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+        window.open_path(str(copy))
+
+    assert [name for name, _ in window._open_menu_entries()] == [
+        f"pack {number}.cdp" for number in (7, 6, 5, 4, 3, 2)
+    ]
+
+
+def test_a_file_that_no_longer_exists_leaves_the_list(window, tmp_path):
+    gone = tmp_path / "gone.cdp"
+    gone.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+    window.open_path(str(gone))
+    gone.unlink()
+
+    window.open_path(str(SAMPLES / "5st.cdp"))
+    assert [name for name, _ in window._open_menu_entries()] == ["5st.cdp"]
+
+
+def test_the_listing_of_a_file_that_has_gone_away_stays_on_screen(window, tmp_path, said):
+    """A file deleted under the window keeps its rows; only the list loses it."""
+    gone = tmp_path / "gone.cdp"
+    gone.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+    window.open_path(str(gone))
+    gone.unlink()
+
+    assert not window.open_path(str(gone))
+    assert window.table.rowCount() == 5
+    assert [name for name, _ in window._open_menu_entries()] == []
+
+
+def test_Clear_the_list_leaves_the_listing_alone(two_packs):
+    two_packs._forget_opened()
+    assert two_packs._open_menu_entries() == []
+    assert two_packs.lbl_count.text() == "6 assets."
+
+
+def test_Close_all_leaves_the_files_in_the_list(two_packs):
+    two_packs.close_all()
+    assert two_packs.lbl_count.text() == "0 assets."
+    assert [name for name, _ in two_packs._open_menu_entries()] == [
+        "kuid 393457 13.cdp",
+        "5st.cdp",
+    ]
+
+
+def test_a_file_chosen_from_the_list_after_Close_all_comes_back(two_packs):
+    two_packs.close_all()
+    two_packs._open_entry(("5st.cdp", str(SAMPLES / "5st.cdp")))
+    assert two_packs.lbl_count.text() == "5 assets."
+
+
+def test_a_file_already_in_the_listing_is_shown_on_its_own(two_packs):
+    """Nothing is read twice and nothing is thrown away: the listing narrows."""
+    two_packs._open_entry(("5st.cdp", str(SAMPLES / "5st.cdp")))
+
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+    assert "Showing only the assets from 5st.cdp." in two_packs.lbl_status.text()
+    assert two_packs.table.rowCount() == 6
+
+
+def test_another_entry_shows_the_other_file_instead(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    two_packs._open_entry(("kuid 393457 13.cdp", str(SAMPLES / "kuid 393457 13.cdp")))
+    assert two_packs.lbl_count.text() == "1 of 6 assets."
+
+
+def test_nothing_is_ticked_while_the_listing_shows_every_file(two_packs):
+    assert ticked(two_packs) == []
+
+
+def test_the_entry_for_the_file_picked_in_the_tree_is_ticked(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    assert ticked(two_packs) == ["5st.cdp"]
+
+
+def test_picking_the_root_unticks_every_entry(two_packs):
+    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, two_packs.file_tree.topLevelItem(0))
+    assert ticked(two_packs) == []
+
+
+def test_a_click_in_the_listing_ticks_the_entry_of_its_file(two_packs):
+    two_packs.table.cellClicked.emit(5, 0)
+    assert ticked(two_packs) == ["kuid 393457 13.cdp"]
+
+
+def test_the_arrow_keys_tick_the_entry_of_the_row_they_reach(two_packs):
+    two_packs.table.setCurrentCell(1, 0)
+    assert ticked(two_packs) == ["5st.cdp"]
+
+
+def test_the_save_dialogs_start_in_the_folder_of_the_file_that_was_picked(window, picks, tmp_path):
+    away = tmp_path / "away.cdp"
+    away.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+    window.open_path(str(SAMPLES / "5st.cdp"))
+    window.open_path(str(away))
+    picks.choose = ["", ""]
+
+    window._export_kuids(window.table.assets)
+    picked(window, branch(window, "5st.cdp"))
+    window._export_kuids(window.table.assets)
+
+    assert Path(picks.asked[0][2]).parent == tmp_path
+    assert Path(picks.asked[1][2]).parent == SAMPLES
+
+
+# ---------------------------------------------------------------------------
 # the clipboard
 # ---------------------------------------------------------------------------
 def test_the_kuid_list_goes_on_the_clipboard(five_st, qapp):
@@ -881,12 +1041,29 @@ def test_the_underscores_the_settings_ask_for_are_the_ones_written(
 
 def test_only_the_selected_rows_are_extracted(five_st, picks, qapp, tmp_path):
     five_st.table.clearSelection()
-    five_st.table.selectRow(0)
+    choose_rows(five_st, 0, 2)
     picks.choose = [str(tmp_path)]
     five_st.extract_selected()
     wait_for_extraction(five_st, qapp)
 
-    assert [path.name for path in tmp_path.iterdir()] == ["kuid 303030 10091.cdp"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091.cdp",
+        "kuid 303030 10092.cdp",
+    ]
+
+
+def test_one_asset_extracted_from_the_menu_goes_to_the_file_it_is_named(
+    five_st, picks, tmp_path
+):
+    """One asset asked for by name needs no folder: the name is the destination."""
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    target = tmp_path / "just this one.cdp"
+    picks.choose = [str(target)]
+    five_st.extract_selected()
+
+    assert [path.name for path in tmp_path.iterdir()] == ["just this one.cdp"]
+    assert "Wrote" in five_st.lbl_status.text()
 
 
 def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):
@@ -927,6 +1104,314 @@ def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_
     assert said and said[-1][0] == "warning"
     assert "copy.cdp" in said[-1][2]
     assert not out.exists() or not any(out.iterdir())
+
+
+# ---------------------------------------------------------------------------
+# the menu that follows a right click
+# ---------------------------------------------------------------------------
+def on_screen(window, qapp):
+    """The window laid out, so a click has a row or a branch to land on."""
+    window.show()
+    qapp.processEvents()
+    return window
+
+
+def row_point(window, row: int):
+    """Where a right click would land on one row of the listing."""
+    return window.table.visualRect(window.table.model().index(row, 0)).center()
+
+
+def branch_point(window, item):
+    """Where a right click would land on one branch of the tree.
+
+    The branches above it are opened on the way: a branch nobody has unfolded
+    has no place on the screen for a cursor to be, and a click there would ask
+    about whatever happens to be in front of it.
+    """
+    parent = item.parent()
+    while parent is not None:
+        parent.setExpanded(True)
+        parent = parent.parent()
+    QApplication.processEvents()
+    return window.file_tree.visualItemRect(item).center()
+
+
+def choose_rows(window, *rows: int) -> None:
+    """Select a run of rows, the way a drag across them does."""
+    selection = QItemSelection()
+    for row in rows:
+        selection.select(window.table.model().index(row, 0), window.table.model().index(row, 0))
+    window.table.selectionModel().select(
+        selection,
+        QItemSelectionModel.SelectionFlag.Rows | QItemSelectionModel.SelectionFlag.Select,
+    )
+
+
+def menu_of(window, widget, point, monkeypatch) -> dict:
+    """What a right click brings up: one name for each item it offers.
+
+    ``exec`` is answered here rather than showing the menu and waiting for a
+    person, which no test can sit through; the test then presses what it wants
+    with ``press``.
+    """
+    shown: list[QMenu] = []
+    monkeypatch.setattr(QMenu, "exec", lambda menu, _at: shown.append(menu))
+    if widget is window.file_tree:
+        window._tree_menu(point)
+    else:
+        window._table_menu(point)
+    assert len(shown) == 1, "the click was expected to bring up one menu"
+    return {action.text(): action for action in shown[0].actions() if not action.isSeparator()}
+
+
+def press(items: dict, label: str) -> None:
+    """The item called ``label``, pressed."""
+    items[label].trigger()
+
+
+ONE = ["Copy KUID", "Copy Asset", "Copy Asset details", "Extract as individual CDP..."]
+MANY = [
+    "Copy KUID list",
+    "Copy Asset list",
+    "Copy Asset details",
+    "Export KUID list",
+    "Export Asset list",
+    "Export Asset details",
+    "Extract as individual CDPs...",
+]
+
+
+def test_one_row_offers_that_asset_s_items(five_st, monkeypatch, qapp):
+    on_screen(five_st, qapp)
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    assert list(items) == ONE
+
+
+def test_several_rows_offer_the_listing_s_items(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 0, 1, 2)
+    items = menu_of(two_packs, two_packs.table, row_point(two_packs, 1), monkeypatch)
+    assert list(items) == MANY
+
+
+def test_a_right_click_leaves_a_run_of_selected_rows_selected(two_packs, monkeypatch, qapp):
+    """The drag that made the list is not undone by the click that asked."""
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 0, 1, 2)
+    menu_of(two_packs, two_packs.table, row_point(two_packs, 1), monkeypatch)
+    assert [index.row() for index in two_packs.table.selectionModel().selectedRows()] == [0, 1, 2]
+
+
+def test_a_right_click_below_the_rows_brings_nothing_up(five_st, monkeypatch, qapp):
+    on_screen(five_st, qapp)
+    shown: list[QMenu] = []
+    monkeypatch.setattr(QMenu, "exec", lambda menu, _at: shown.append(menu))
+    five_st._table_menu(QPoint(five_st.table.viewport().width() - 2, five_st.table.viewport().height() - 2))
+    assert shown == []
+
+
+def test_the_menu_of_one_row_copies_that_kuid(five_st, monkeypatch, qapp):
+    on_screen(five_st, qapp)
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Copy KUID")
+    assert qapp.clipboard().text() == "<kuid:303030:10091>"
+
+
+def test_the_menu_of_one_row_copies_kuid_and_name(five_st, monkeypatch, qapp):
+    on_screen(five_st, qapp)
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Copy Asset")
+    assert qapp.clipboard().text() == "<kuid:303030:10091> Al_trava_1"
+
+
+def test_the_menu_of_one_row_copies_the_row_as_csv(five_st, monkeypatch, qapp):
+    on_screen(five_st, qapp)
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Copy Asset details")
+
+    copied = qapp.clipboard().text()
+    assert copied.split(",")[0] == "<kuid:303030:10091>"
+    assert len(copied.split(",")) == len(GRID_COLUMNS)
+    assert not copied.endswith("\n"), "one row, so one line and no more"
+
+
+def test_the_menu_of_several_rows_copies_their_kuids(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 2, 3)
+    items = menu_of(two_packs, two_packs.table, row_point(two_packs, 3), monkeypatch)
+    press(items, "Copy KUID list")
+
+    assert qapp.clipboard().text() == "<kuid:303030:10092>,<kuid:5699:320014>"
+
+
+def test_the_menu_of_several_rows_copies_one_line_each(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 0, 1)
+    items = menu_of(two_packs, two_packs.table, row_point(two_packs, 0), monkeypatch)
+    press(items, "Copy Asset list")
+
+    copied = qapp.clipboard().text()
+    assert copied.splitlines() == [
+        "<kuid:303030:10091> Al_trava_1",
+        "<kuid:5699:3200131> 0wires 0 pylons cat bridge1",
+    ]
+    assert copied.endswith(os.linesep), "the lines are ended the way this system writes them"
+
+
+def test_the_menu_of_several_rows_copies_every_row_as_csv(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 0, 1, 2)
+    items = menu_of(two_packs, two_packs.table, row_point(two_packs, 1), monkeypatch)
+    press(items, "Copy Asset details")
+
+    lines = qapp.clipboard().text().splitlines()
+    assert len(lines) == 3
+    assert [line.split(",")[0] for line in lines] == [
+        "<kuid:303030:10091>",
+        "<kuid:5699:3200131>",
+        "<kuid:303030:10092>",
+    ]
+
+
+def test_the_menu_saves_a_kuid_list_to_a_txt_file(five_st, monkeypatch, picks, tmp_path, qapp):
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1)
+    target = tmp_path / "kuids.txt"
+    picks.choose = [str(target)]
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Export KUID list")
+
+    assert target.read_text(encoding="utf-8") == "<kuid:303030:10091>,<kuid:5699:3200131>"
+    assert "Wrote" in five_st.lbl_status.text()
+
+
+def test_the_menu_saves_an_asset_list_to_a_txt_file(five_st, monkeypatch, picks, tmp_path, qapp):
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1)
+    target = tmp_path / "assets.txt"
+    picks.choose = [str(target)]
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Export Asset list")
+
+    assert target.read_text(encoding="utf-8").splitlines() == [
+        "<kuid:303030:10091> Al_trava_1",
+        "<kuid:5699:3200131> 0wires 0 pylons cat bridge1",
+    ]
+
+
+def test_the_menu_saves_the_details_with_a_header(five_st, monkeypatch, picks, tmp_path, qapp):
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1)
+    target = tmp_path / "details.csv"
+    picks.choose = [str(target)]
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Export Asset details")
+
+    lines = target.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == ",".join(GRID_COLUMNS)
+    assert len(lines) == 3
+
+
+def test_the_menu_of_one_asset_extracts_it_to_a_file_it_is_named(five_st, monkeypatch, picks, tmp_path, qapp):
+    on_screen(five_st, qapp)
+    target = tmp_path / "the first one.cdp"
+    picks.choose = [str(target)]
+    items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    press(items, "Extract as individual CDP...")
+
+    assert [path.name for path in tmp_path.iterdir()] == ["the first one.cdp"]
+    assert "Wrote" in five_st.lbl_status.text()
+
+
+def test_the_menu_of_several_assets_extracts_each_to_the_folder_chosen(
+    two_packs, monkeypatch, picks, tmp_path, qapp
+):
+    on_screen(two_packs, qapp)
+    choose_rows(two_packs, 0, 1)
+    picks.choose = [str(tmp_path)]
+    items = menu_of(two_packs, two_packs.table, row_point(two_packs, 0), monkeypatch)
+    press(items, "Extract as individual CDPs...")
+
+    wait_for_extraction(two_packs, qapp)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091.cdp",
+        "kuid 5699 3200131.cdp",
+    ]
+
+
+def test_a_file_branch_offers_the_listing_s_items(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5st.cdp")), monkeypatch)
+    assert list(items) == MANY
+
+
+def test_a_file_branch_works_on_that_file_s_assets_only(
+    two_packs, monkeypatch, qapp
+):
+    on_screen(two_packs, qapp)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5st.cdp")), monkeypatch)
+    press(items, "Copy KUID list")
+
+    assert qapp.clipboard().text().count(",") == 4
+    assert "393457" not in qapp.clipboard().text()
+
+
+def test_the_root_works_on_every_opened_file(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    root = two_packs.file_tree.topLevelItem(0)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, root), monkeypatch)
+    press(items, "Copy KUID list")
+
+    assert qapp.clipboard().text().count(",") == 5
+
+
+def test_an_asset_branch_offers_that_asset_s_items(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
+    assert list(items) == ONE
+    press(items, "Copy KUID")
+    assert qapp.clipboard().text() == "<kuid:393457:13>"
+
+
+def test_a_folder_inside_an_asset_works_on_that_asset(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    shadow = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0)
+    assert shadow.text(0) == "lxd2_shadow"
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
+    press(items, "Copy Asset")
+    assert qapp.clipboard().text() == "<kuid:393457:13> wozek lxd2 268"
+
+
+def test_one_file_of_an_asset_works_on_that_asset(two_packs, monkeypatch, qapp):
+    on_screen(two_packs, qapp)
+    texture = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0).child(1)
+    assert texture.text(0) == "black.texture.txt"
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    press(items, "Copy KUID")
+    assert qapp.clipboard().text() == "<kuid:393457:13>"
+
+
+def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
+    two_packs, monkeypatch, qapp
+):
+    """The branch is on screen, so the asset it stands for is still one to work on."""
+    on_screen(two_packs, qapp)
+    two_packs.filter_bar.filter_field.setText("track")
+    assert two_packs.lbl_count.text() == "3 of 6 assets."
+
+    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
+    press(items, "Copy KUID")
+    assert qapp.clipboard().text() == "<kuid:393457:13>"
+
+
+def test_the_listing_dialogs_are_not_on_the_asset_menu(five_st):
+    """They ask about a run of rows, which only a right click can point at."""
+    on_screen(five_st, QApplication.instance())
+    labels = [action.text() for menu in five_st.menuBar().findChildren(QMenu) for action in menu.actions()]
+    for missing in ("Export KUID list", "Export Asset list", "Export Asset details", "Copy Asset"):
+        assert missing not in labels
 
 
 # ---------------------------------------------------------------------------
