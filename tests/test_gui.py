@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
 from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
 from cdpexplorer.asset import COLUMNS, COL_ERA, GRID_COLUMNS  # noqa: E402
+from cdpexplorer.chump import read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
@@ -278,16 +280,17 @@ def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
     assert picks.asked[0][0] == "many"
 
 
-def test_the_open_dialog_offers_both_kinds_at_once_first(window, picks):
+def test_the_open_dialog_offers_every_kind_at_once_first(window, picks):
     """One entry for anything the window reads, then each kind on its own."""
     picks.choose = [str(SAMPLES / "5st.cdp")]
     window.add_files()
 
     entries = picks.asked[0][3].split(";;")
     label, _, patterns = entries[0].partition(" (")
-    assert (label, patterns.rstrip(")")) == ("All supported files", "*.cdp *.chump")
+    assert (label, patterns.rstrip(")")) == ("All supported files", "*.cdp *.cdp2 *.chump")
     assert entries[1] == "Trainz CDP files (*.cdp)"
-    assert entries[2] == "Chump files (*.chump)"
+    assert entries[2] == "Trainz CDP2 files (*.cdp2)"
+    assert entries[3] == "Chump files (*.chump)"
     assert entries[-1] == "All files (*)"
 
 
@@ -323,10 +326,101 @@ def test_dropping_something_that_is_not_a_pack_does_nothing(window, five_st):
     assert five_st.table.rowCount() == 5
 
 
+def test_a_pack_named_cdp2_can_be_dropped_on_the_window(window, tmp_path):
+    """A .cdp2 is a pack like any other, wherever it arrived from."""
+    pack = tmp_path / "dropped.cdp2"
+    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+
+    window.dropEvent(dropped(window, pack))
+
+    assert window.table.rowCount() == 5
+
+
+def test_a_pack_named_cdp2_opens_like_a_pack_named_cdp(window, tmp_path):
+    """A pack carrying the .cdp2 ending is a pack, and reads as one.
+
+    This is the shape a real .cdp2 turned out to be: an ordinary CDP file under
+    that name, so what matters is that the window takes the name at all.
+    """
+    pack = tmp_path / "Content Dispatcher Pack.cdp2"
+    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+
+    window.open_path(str(pack))
+
+    assert window.table.rowCount() == 5
+    assert window.lbl_count.text() == "5 assets."
+    assert window.lbl_status.text() == "5 assets from Content Dispatcher Pack.cdp2."
+
+
 def test_close_all_empties_the_listing(five_st):
     five_st.close_all()
     assert five_st.table.rowCount() == 0
     assert five_st.lbl_count.text() == "0 assets."
+
+
+# ---------------------------------------------------------------------------
+# a pack named .cdp2, opened in the window
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def named_cdp2(window, tmp_path):
+    """A window with one sample opened under the ``.cdp2`` ending.
+
+    The pack sits in a folder of its own, so a test can watch the folder it
+    extracts into without the pack turning up in it.
+    """
+    packs = tmp_path / "packs"
+    packs.mkdir()
+    pack = packs / "five samples.cdp2"
+    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    window.open_path(str(pack))
+    return window
+
+
+def test_a_pack_named_cdp2_lists_what_it_holds(named_cdp2):
+    assert named_cdp2.table.rowCount() == 5
+    assert named_cdp2.lbl_count.text() == "5 assets."
+    assert named_cdp2.table.item(0, 0).text() == "<kuid:303030:10091>"
+    assert named_cdp2.table.item(4, 1).text() == "1w ancor"
+
+
+def test_the_tree_holds_a_pack_named_cdp2_as_one_branch(named_cdp2):
+    pack = branch(named_cdp2, "five samples.cdp2")
+
+    assert pack is not None
+    assert pack.childCount() == 5
+
+
+def test_a_pack_named_cdp2_can_be_filtered_and_narrowed(named_cdp2):
+    named_cdp2.filter_bar.filter_field.setText("track")
+    assert named_cdp2.lbl_count.text() == "3 of 5 assets."
+
+    named_cdp2.file_tree.setCurrentItem(branch(named_cdp2, "five samples.cdp2"))
+    assert named_cdp2.lbl_count.text() == "3 of 5 assets."
+
+
+def test_an_asset_of_a_pack_named_cdp2_comes_out_as_a_cdp_file(named_cdp2, picks, tmp_path):
+    """What comes out is a CDP file, whatever the pack was called."""
+    named_cdp2.table.clearSelection()
+    named_cdp2.table.selectRow(4)
+    picks.choose = [str(tmp_path / "anchor.cdp")]
+
+    named_cdp2._extract_these()
+
+    written = tmp_path / "anchor.cdp"
+    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:5699:223000>"]
+
+
+def test_an_asset_named_with_a_cdp2_answer_is_written_as_a_cdp(named_cdp2, picks, tmp_path):
+    """The ending the dialog answers with is taken off, whatever it was."""
+    out = tmp_path / "out"
+    out.mkdir()
+    named_cdp2.table.clearSelection()
+    named_cdp2.table.selectRow(0)
+    picks.choose = [str(out / "one.cdp2")]
+
+    named_cdp2._extract_these()
+
+    assert [path.name for path in out.iterdir()] == ["one.cdp"]
 
 
 # ---------------------------------------------------------------------------
@@ -1498,6 +1592,7 @@ def test_the_kuid_shortcut_copies_the_asset_the_listing_points_at(five_st, qapp)
 
 def test_the_details_shortcut_copies_that_asset_s_row(five_st, qapp):
     on_screen(five_st, qapp)
+    qapp.clipboard().setText("left alone")
     five_st.table.setCurrentCell(0, 0)
 
     type_shortcut(qapp, five_st, Qt.Key.Key_I)

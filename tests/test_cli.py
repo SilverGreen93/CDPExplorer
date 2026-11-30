@@ -212,6 +212,35 @@ def test_a_run_can_list_without_taking_anything_out(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# a pack named .cdp2, which is a pack like any other
+# ---------------------------------------------------------------------------
+def test_the_command_line_reads_a_pack_named_cdp2(tmp_path, capsys):
+    """The pack named on the command line may carry the other ending."""
+    pack = tmp_path / "Content Dispatcher Pack.cdp2"
+    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+
+    assert main([str(pack), "-n", "-q", "--details", "none", "--kuids", "none", "--list"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 5
+    assert lines[0] == "<kuid:303030:10091> Al_trava_1"
+    assert lines[-1] == "<kuid:5699:223000> 1w ancor"
+
+
+def test_a_pack_named_cdp2_extracts_one_file_per_asset(tmp_path):
+    pack = tmp_path / "pack.cdp2"
+    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    out = tmp_path / "out"
+
+    assert main([str(pack), "-q", "--output", str(out)]) == 0
+
+    written = sorted(out.iterdir())
+    assert len(written) == 5
+    assert all(path.suffix == ".cdp" for path in written)
+    assert sum(len(read_assets(path)) for path in written) == 5
+
+
+# ---------------------------------------------------------------------------
 # what the extracted files are called
 # ---------------------------------------------------------------------------
 def naming(tmp_path, *switches: str) -> list[str]:

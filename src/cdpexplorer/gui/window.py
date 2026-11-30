@@ -53,16 +53,17 @@ __all__ = ["CdpWindow"]
 
 #: the extensions the window reads: what a drop must be, and what the open
 #: dialog's "all supported" entry offers
-_OPEN_SUFFIXES = (".cdp", ".chump")
+_OPEN_SUFFIXES = (".cdp", ".cdp2", ".chump")
 
-#: what the file dialog offers.  Both kinds at once comes first, because that
+#: what the file dialog offers.  All three at once comes first, because that
 #: is what the eyes want when the question is "which pack is in this folder";
-#: the two kinds on their own follow for a folder full of one or the other.
+#: the kinds on their own follow for a folder full of one or the other.
 #: Inside one entry Qt wants the patterns space separated - the semicolons are
 #: what split the entries apart, doubled so they are not read as a pattern.
 _FILE_FILTER = (
     "All supported files (" + " ".join(f"*{suffix}" for suffix in _OPEN_SUFFIXES) + ")"
     ";;Trainz CDP files (*.cdp)"
+    ";;Trainz CDP2 files (*.cdp2)"
     ";;Chump files (*.chump)"
     ";;All files (*)"
 )
@@ -74,7 +75,8 @@ _CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
 #: what the extraction dialog offers: one kind, because one kind is what can be
 #: written.  An asset taken out of a pack comes back as a CDP file, whether it
-#: came from a .cdp or from a loose .chump, and a .chump is never written here
+#: came from a .cdp, a .cdp2 or a loose .chump, and a .chump is never written
+#: here
 _CDP_FILTER = "CDP files (*.cdp)"
 
 
@@ -763,11 +765,11 @@ def _rows_of(assets: list[Asset]) -> str:
 
 
 def _dropped_files(event) -> list[str]:
-    """The dropped things that are CDP files, or nothing at all.
+    """The dropped things that are pack files, or nothing at all.
 
     A window that accepts a drop of, say, a folder would then have to say what
-    it does with one, so anything that is not a CDP or a chump is left for
-    whatever is behind the window to deal with.
+    it does with one, so anything that is not a .cdp, a .cdp2 or a .chump is
+    left for whatever is behind the window to deal with.
     """
     data = event.mimeData()
     if not data.hasUrls():

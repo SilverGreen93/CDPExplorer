@@ -3,12 +3,14 @@
 [![GitHub release (latest by date)](https://img.shields.io/github/v/release/SilverGreen93/CDPExplorer)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) [![Downloads (Latest Release)](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/latest/total?label=latest%20release%20downloads)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) ![GitHub all releases](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/total?label=total%20downloads)
 
 Browser for Trainz `.cdp` packs: it lists every asset inside one and writes any
-of them back out as a pack of its own.
+of them back out as a pack of its own. A `.cdp2` - the name Trainz Classics
+gives a pack it downloads - is the same kind of file and opens the same way.
 
 Features:
 
-- Lists the assets of a `.cdp` (or a loose `.chump`): kuid, kuid2, username,
-  kind, class, build, region, era, description and the pack they came from
+- Lists the assets of a `.cdp`, a `.cdp2` or a loose `.chump`: kuid, kuid2,
+  username, kind, class, build, region, era, description and the pack they
+  came from
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
 - Right-click a row, an asset's branch or a whole pack for its copies, its
@@ -55,7 +57,7 @@ usage: CDPExplorerCLI [-h] [-o DIR] [-d [CSV]] [-k [TXT]] [-l [TXT]] [-n]
 List the assets of a Trainz CDP file, and extract them as their own CDP files.
 
 positional arguments:
-  cdp                   the .cdp or .chump file to open
+  cdp                   the .cdp, .cdp2 or .chump file to open
 
 options:
   -h, --help            show this help message and exit
@@ -89,6 +91,9 @@ example: CDPExplorerCLI test.cdp --output D:\temp --details D:\temp\test.csv
 The default one-liner extracts: `cdpexplorer 5st.cdp` unpacks the pack into the
 folder the pack is in and prints both listings on stdout.
 
+- The file named can be a `.cdp`, a `.cdp2` or a loose `.chump`: what a file is
+  comes from its first bytes, so a pack renamed by hand or by a download is
+  still read for what it holds. What is extracted is a `.cdp` in every case.
 - **`-o`** sends the extracted assets elsewhere. No `-o` means beside the pack,
   which is what makes `cdpexplorer D:\trainz\packs\foo.cdp` do the obvious thing.
 - **`-d` / `-k`** are the two listings: the CSV table and the kuid list. A name
@@ -141,10 +146,10 @@ menu item asks for it.
 - **File**: Open file... (Ctrl+O), Export as CSV... (Ctrl+E), Extract all as
   CDPs... (Ctrl+A) - every asset on the listing, one file each, into a folder you
   name - Close all (Ctrl+W), Exit. The open dialog leads with *All supported
-  files (`*.cdp *.chump`)* and then offers the two kinds apart. A `.cdp` or
-  `.chump` dropped anywhere on the window is the same as Open file..., and a pack
-  named on the command line is read before the window even appears, which is what
-  "Open with CDP Explorer" does.
+  files (`*.cdp *.cdp2 *.chump`)* and then offers the three kinds apart. A
+  `.cdp`, `.cdp2` or `.chump` dropped anywhere on the window is the same as Open
+  file..., and a pack named on the command line is read before the window even
+  appears, which is what "Open with CDP Explorer" does.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
   asset; Settings... (Ctrl+,).
@@ -218,7 +223,8 @@ same thing on any machine.
 ## Project layout
 
 ```
-src/cdpexplorer/chump.py       the .cdp reader and writer: read_assets, write_chump
+src/cdpexplorer/chump.py       the .cdp, .cdp2 and .chump reader and writer:
+                               read_assets, write_asset
 src/cdpexplorer/asset.py       Asset: the tags a row shows; nine columns
                                for a CSV, eight for the grid
 src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
@@ -233,7 +239,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         346 tests
+tests/                         357 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
@@ -247,6 +253,12 @@ writes a chump block, and `filenames.py` is the only thing that decides a name.
 The `gui/` package is the only part that imports Qt, which is why the CLI builds
 into a 10 MB exe with no Qt in it at all.
 
+`chump.py` decides what a file is from its first four bytes, never from its
+name: `ACS$` is a chump block and is read as it lies, anything else is refused.
+That is what lets a pack named `.cdp2`, or one renamed by hand, open exactly
+like a `.cdp`.  Each asset remembers the span of the file it came from, so it
+can be written out again without the pack being read a second time.
+
 ## Tests
 
 ```
@@ -258,6 +270,9 @@ The samples in `tests/test_files` are ground truth: each `.cdp` is read and its
 assets compared to the `.csv` and `.txt` listings beside it, and the pack is
 written back out and compared byte for byte with the original.  Those files are
 kept byte-exact by `.gitattributes`, so don't let an editor rewrite them.
+
+No `.cdp2` is kept in the repo, and none is needed: a real one is an ordinary
+pack under that name, so the tests make one by copying a sample and renaming it.
 
 The GUI tests drive a real window off-screen - menus, sort orders, the filter
 box and its dropdown, both dialogs, drag and drop - so the window is covered
@@ -309,6 +324,15 @@ described here: [Chump File Format Specification](chump-format.md)
 
 The binary KUID format was determined by reverse-engineering and is described
 here: [KUID Format Specification](kuid-format.md)
+
+A `.cdp2` is not a second container. The extension is described as a Trainz
+Classics *Content Dispatcher Pack 2*, and the file this program was checked
+against says the same: it starts with `ACS$` and holds the usual tags of a pack -
+`assets`, `contents-table`, `kuid-table`, `obsolete-table`, `kind "archive"`,
+`package-version`, `username`. It turned out to hold the very same ten assets as
+a `.cdp` in the same folder, byte for byte, in a different order and with
+`username unknown` where the other had `username leventeb`. Nothing here asks
+what a file is called, so a pack opens the same way under any of these endings.
 
 ## Related software
 

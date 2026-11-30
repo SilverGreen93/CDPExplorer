@@ -1,4 +1,4 @@
-"""Reader for the Trainz CHUMP container (``.cdp`` / ``.chump``).
+"""Reader for the Trainz CHUMP container (``.cdp``, ``.cdp2``, ``.chump``).
 
 A CDP file holds its contents as a tree of tags, all little-endian::
 
@@ -28,6 +28,11 @@ header, the asset wrapped in an ``assets`` container, and the closing tags a
 pack needs (``contents-table``, an empty ``kuid-table`` and
 ``obsolete-table``, ``kind "archive"``, ``package-version`` and
 ``username``), written as the game writes them.
+
+A ``.cdp2`` - the name Trainz Classics gives a pack it downloads - is no
+different container: it starts with ``ACS$`` and holds the same tags, so it is
+read here exactly as a ``.cdp`` is.  Nothing in this module asks what the file
+is called.
 """
 
 from __future__ import annotations
@@ -204,6 +209,9 @@ def _read_tag(reader: _Reader) -> _Tag:
 
 def read_assets(path: str | Path) -> list[Asset]:
     """Every asset in a CDP file, in the order the file lists them.
+
+    The file is read for what its first bytes are, not for what it is called,
+    so a pack named ``.cdp2`` is answered the same as one named ``.cdp``.
 
     :raises ChumpError: when the file cannot be read, is not a CDP file, or
         its tags do not add up.

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import csv
 import io
+import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -342,6 +344,39 @@ def test_an_asset_of_one_pack_cannot_be_asked_of_another():
     with pytest.raises(ChumpError) as raised:
         extract_assets(sample("kuid 393457 13"), assets[:1])
     assert "is not" in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# a .cdp2: a pack Trainz Classics named, not a pack of a different shape
+# ---------------------------------------------------------------------------
+def test_a_pack_named_cdp2_is_read_and_written_like_any_pack(tmp_path):
+    """The name is what a person sees, the first four bytes are what it is.
+
+    A real ``.cdp2`` turned out to be an ordinary pack under that name, so
+    nothing about reading it, or writing its assets out again, asks what the
+    file is called.
+    """
+    pack = tmp_path / "Content Dispatcher Pack.cdp2"
+    shutil.copyfile(sample("5st"), pack)
+
+    listed = read_assets(pack)
+
+    assert [asset.grid_row() for asset in listed] == [
+        asset.grid_row() for asset in read_assets(sample("5st"))
+    ]
+    assert [packed for _asset, packed in extract_assets(pack)] == [
+        packed for _asset, packed in extract_assets(sample("5st"))
+    ]
+
+
+def test_a_file_that_is_not_a_pack_says_so_whatever_it_is_called(tmp_path):
+    """The bytes decide, so an archive wearing the ``.cdp2`` name is refused."""
+    target = tmp_path / "pack.cdp2"
+    with zipfile.ZipFile(target, "w") as archive:
+        archive.writestr("5st.cdp", sample("5st").read_bytes())
+
+    with pytest.raises(ChumpError, match="is not a CDP file"):
+        read_assets(target)
 
 
 # ---------------------------------------------------------------------------

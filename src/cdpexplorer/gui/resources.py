@@ -52,7 +52,7 @@ AUTHOR = "SilverGreen93"
 CREDIT = f"© 2026 {AUTHOR}"
 
 #: what the status bar says while a file is being dragged over the window
-DROP_HINT = "Drop a .cdp or .chump file to list its assets"
+DROP_HINT = "Drop a .cdp, .cdp2 or .chump file to list its assets"
 
 #: the icon, bundled next to the code (source tree) or into the exe
 ICON_FILE = "cdpexplorer.ico"

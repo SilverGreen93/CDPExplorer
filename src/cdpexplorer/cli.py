@@ -103,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
             "--details D:\\temp\\test.csv --kuids D:\\temp\\kuid_list.txt"
         ),
     )
-    parser.add_argument("cdp", nargs="?", help="the .cdp or .chump file to open")
+    parser.add_argument("cdp", nargs="?", help="the .cdp, .cdp2 or .chump file to open")
     parser.add_argument(
         "-o",
         "--output",
