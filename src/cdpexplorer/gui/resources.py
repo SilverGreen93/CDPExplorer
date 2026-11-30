@@ -49,7 +49,7 @@ DESCRIPTION = (
 )
 AUTHOR = "SilverGreen93"
 #: the copyright line, in the About box and wherever else the app signs itself
-CREDIT = f"© {AUTHOR} 2010-{datetime.date.today().year}"
+CREDIT = f"© 2026 {AUTHOR}"
 
 #: what the status bar says while a file is being dragged over the window
 DROP_HINT = "Drop a .cdp or .chump file to list its assets"

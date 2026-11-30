@@ -1,47 +1,278 @@
 # CDP Explorer
 
-Utility aplication for browsing, searching and extracting Trainz Assets from CDP files.
-
-![CDP Explorer v4.0 screenshot](/screenshot.png?raw=true)
-
-## Features
-
-- List CDP files contents
-- Search for any asset information in the CDP file
-- Extract individual assets as individual CDPs
-- Open multiple CDP files simultaneously
-- Customizable export filename options
-- Export listing as CSV
-- Copy KUID list
-
-## Installation
-
 [![GitHub release (latest by date)](https://img.shields.io/github/v/release/SilverGreen93/CDPExplorer)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) [![Downloads (Latest Release)](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/latest/total?label=latest%20release%20downloads)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) ![GitHub all releases](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/total?label=total%20downloads)
 
-There is no installation necessary. The application is ready to run as it is. Just download the latest Windows binary from the Releases tab.
+Browser for Trainz `.cdp` packs: it lists every asset inside one and writes any
+of them back out as a pack of its own.
 
-To associate the CDP files to always open with this application, use "Open With..." in the Windows Explorer context menu and choosing this application as default.
+Features:
+
+- Lists the assets of a `.cdp` (or a loose `.chump`): kuid, kuid2, username,
+  kind, class, build, region, era, description and the pack they came from
+- Searches every column at once, and copies a kuid, an asset or a whole list to
+  the clipboard
+- Extracts one asset, or the whole pack, as individual `.cdp` files, with the
+  file name built from whichever parts of the asset you choose
+- Reads several packs into one listing, and says what it could not read
+- Exports the listing as CSV
+- Comes as a window and as a command line, both doing the same thing
+
+![CDP Explorer screenshot](screenshot.png)
+
+## Getting Started
+
+From a terminal:
+
+```
+pip install -e ".[gui]"
+cdpexplorer-gui                 # open the listing window
+cdpexplorer 5st.cdp             # extract the pack beside itself, list on stdout
+cdpexplorer 5st.cdp -n          # just list what is inside
+```
+
+Or, from a checkout, without installing anything (only needs Python 3.9+, and
+PyQt6 for the window):
+
+```
+python cdpexplorer_gui_entry.py
+python cdpexplorer_cli_entry.py 5st.cdp -n
+```
+
+Prebuilt Windows builds come as a portable zip and a per-user MSI; Linux gets
+`.deb` and `.pkg.tar.zst`, macOS a `.dmg`. See
+[Releases](https://github.com/SilverGreen93/CDPExplorer/releases/latest).
+
+## Command line
+
+```
+usage: CDPExplorerCLI [-h] [-o DIR] [-d [CSV]] [-k [TXT]] [-n]
+                      [--name-parts PARTS] [--underscores] [--kuid2]
+                      [--on-existing {rename,overwrite,skip}] [-q] [-v] [-V]
+                      [cdp]
+
+List the assets of a Trainz CDP file, and extract them as their own CDP files.
+
+positional arguments:
+  cdp                   the .cdp or .chump file to open
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output DIR      where to write the extracted assets (default: the
+                        folder the CDP file is in)
+  -d, --details [CSV]   write the listing as a CSV file here; with no name or
+                        '-' it goes to stdout, and 'none' skips it
+  -k, --kuids [TXT]     write the kuid list here; with no name or '-' it goes
+                        to stdout, and 'none' skips it
+  -n, --no-extract      only list the pack, and write no asset files
+  --name-parts PARTS    comma separated parts of an extracted file's name,
+                        chosen from KUID, build, username, (none) (default:
+                        KUID)
+  --underscores         join the name parts with underscores instead of spaces
+  --kuid2               name an asset by its kuid2 form, which carries the
+                        version too
+  --on-existing {rename,overwrite,skip}
+                        what to do when a file of that name is already there
+                        (default: rename)
+  -q, --quiet           say nothing on stderr
+  -v, --verbose         name every file that was written
+  -V, --version         print the version and stop
+
+example: CDPExplorerCLI test.cdp --output D:\temp --details D:\temp\test.csv
+--kuids D:\temp\kuid_list.txt
+```
+
+The default one-liner extracts: `cdpexplorer 5st.cdp` unpacks the pack into the
+folder the pack is in and prints both listings on stdout.
+
+- **`-o`** sends the extracted assets elsewhere. No `-o` means beside the pack,
+  which is what makes `cdpexplorer D:\trainz\packs\foo.cdp` do the obvious thing.
+- **`-d` / `-k`** are the two listings: the CSV table and the kuid list. A name
+  writes a file, no name or `-` writes to stdout, `none` skips it. With neither
+  switch given, both go to stdout - so `cdpexplorer 5st.cdp -k -` is "kuids on
+  stdout", and `cdpexplorer 5st.cdp -k` means the same.
+- **`-n`** lists and writes no asset files, which is what you want when the
+  listing is the point: `cdpexplorer 5st.cdp -n -d listing.csv`.
+  `--name-parts` decides what an extracted file is called, from `KUID`,
+  `build`, `username` and `(none)`, in the order given, three parts at most.
+  `--underscores` joins them with `_` instead of spaces, and `--kuid2` spells
+  the kuid part with its version - `kuid2 393457 13 0.cdp` where the default
+  is `kuid 393457 13.cdp`.
+- **`--on-existing`** is what happens when that name is taken: `rename` adds a
+  number (the default, and the safe one), `overwrite` replaces the file, `skip`
+  leaves it alone.
+- Anything said about the run - how many assets were read, progress, where the
+  files went - goes to **stderr**, so the listings on stdout stay clean and
+  pipeable. `-q` silences it, `-v` adds one line per file written.
+- The exit code is `0` unless something could not be read or written; a pack
+  with nothing in it is not an error, a pack that is not a pack is.
+- With no arguments at all it prints this help and stops.
+
+```
+cdpexplorer 5st.cdp                                   # extract, list on stdout
+cdpexplorer 5st.cdp -n -d - -k -                      # look, write nothing
+cdpexplorer 5st.cdp -n -d listing.csv -k kuids.txt    # two files, no extracting
+cdpexplorer 5st.cdp -o D:\temp                        # extract to D:\temp
+cdpexplorer 5st.cdp --name-parts KUID,username --underscores
+      # kuid_303030_10091_Al_trava_1.cdp, kuid_5699_223000_1w_ancor.cdp, ...
+cdpexplorer 5st.cdp --name-parts username --on-existing overwrite
+      # 1w ancor.cdp, Al_trava_1.cdp, ...
+```
+
+## GUI
+
+The window is one table: a row per asset, the nine columns across the top, a
+pack's assets in the order the pack holds them until a column header is clicked.
+Add packs as many times as you like - the listing grows, and the Filename column
+says which pack each row came from. Nothing is written to disk unless a menu
+item asks for it.
+
+- **File**: Add CDP... (Ctrl+O), Export as CSV... (Ctrl+E), Close all (Ctrl+W),
+  Exit. A `.cdp` or `.chump` dropped anywhere on the window is the same as
+  Add CDP..., and a pack named on the command line is read before the window
+  even appears, which is what "Open with CDP Explorer" does.
+- **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
+  listing on the clipboard - one comma-separated run of kuids, or one line per
+  asset; Find... (Ctrl+F) and Find next (F3); Settings... (Ctrl+,).
+- **Asset**: Copy KUID (Ctrl+C) and Copy asset info (Ctrl+I) for the selected
+  rows; Extract as CDP... (Ctrl+X) and Extract all as CDP... (Ctrl+A) write
+  them out, and a double-click on a row is Extract as CDP...
+- The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
+  not before it.
+- Find... is a modeless box: it hides the rows that do not match rather than
+  removing them, so clearing the search shows the listing as it was. It matches
+  any column, and the tick box makes it care about case.
+- Settings... is the three parts of an extracted asset's name, the two ticks
+  (`--underscores`, `--kuid2`) and the collision choice - and a line showing
+  what a real asset would be called under the settings on screen. That preview
+  is the point of the box.
+- The status line says what was read and what could not be; the corner shows
+  how many rows are on screen out of how many were read; the bar between them
+  runs while a big pack is being extracted.
+- The window comes back the size it was closed at.
+
+The settings are stored in:
+
+```
+%APPDATA%\CDPExplorer\settings.json    (Windows)
+~/.config/CDPExplorer/settings.json    (elsewhere)
+```
+
+They are the naming rules and the window size, and the command line ignores
+them: a terminal run is named by its switches, so the same command does the
+same thing on any machine.
+
+## Project layout
+
+```
+src/cdpexplorer/chump.py       the .cdp reader and writer: read_assets, write_chump
+src/cdpexplorer/asset.py       Asset: the tags a row shows, and the nine columns
+src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
+src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
+src/cdpexplorer/export.py      the two listings: CSV and the kuid list
+src/cdpexplorer/extraction.py  extract_to(): the one way a pack is unpacked
+src/cdpexplorer/settings.py    settings.json: what is remembered between runs
+src/cdpexplorer/paths.py       where that folder is, per system
+src/cdpexplorer/cli.py         command line
+src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
+                               find_dialog.py, settings_dialog.py, about.py,
+                               resources.py
+cdpexplorer_cli_entry.py       entry points used by PyInstaller
+cdpexplorer_gui_entry.py
+tests/                         258 tests
+tests/test_files/              sample .cdp files and their expected listings
+build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
+installer/                     WiX v5 per-user MSI (Windows)
+hooks/                         PyInstaller hooks
+assets/                        the icon
+```
+
+The window and the command line both go through `extraction.py`, so an extracted
+pack is written the same way by both; `chump.py` is the only thing that reads or
+writes a chump block, and `filenames.py` is the only thing that decides a name.
+The `gui/` package is the only part that imports Qt, which is why the CLI builds
+into a 10 MB exe with no Qt in it at all.
+
+## Tests
+
+```
+pip install -e ".[test]"
+python -m pytest
+```
+
+The samples in `tests/test_files` are ground truth: each `.cdp` is read and its
+assets compared to the `.csv` and `.txt` listings beside it, and the pack is
+written back out and compared byte for byte with the original.  Those files are
+kept byte-exact by `.gitattributes`, so don't let an editor rewrite them.
+
+The GUI tests drive a real window off-screen - menus, sort orders, the search
+box, both dialogs, drag and drop - so the window is covered too, not just the
+reader. Without PyQt6 installed they skip.
 
 ## Building
 
-[![Build status](https://ci.appveyor.com/api/projects/status/github/SilverGreen93/CDPExplorer?svg=true)](https://ci.appveyor.com/project/SilverGreen93/CDPExplorer/branch/master)
+PyInstaller cannot cross-compile, so `build.py` builds what its host OS
+supports:
 
-This project was built with Microsoft Visual Studio 2026 and .NET Framework 4.8.
+| Host | Artifact | Needs |
+| --- | --- | --- |
+| Windows | `dist/CDPExplorer-<ver>-windows.zip` (both exes) | `pip install -e ".[gui,build]"` |
+| Windows | `dist/CDPExplorer-<ver>.msi` | WiX v5, `pwsh installer/build.ps1` |
+| macOS | `dist/CDPExplorer-<ver>-macos.dmg` | `hdiutil` |
+| Linux | `dist/cdpexplorer_<ver>_amd64.deb` | [fpm](https://fpm.readthedocs.io/) |
+| Linux | `dist/cdpexplorer-<ver>-x86_64.pkg.tar.zst` | fpm |
 
-## File Format Specifications
+```
+python build.py                    # everything this host can do
+python build.py --only exe         # or dmg, deb, zst
+pwsh installer/build.ps1           # MSI; expects the exes build.py just made
+```
 
-The Chump (CDP) File Format Specification was determined by reverse-engineering and is described here: [Chump File Format Specification](chump-format.md)
+The window and the command line are two programs, and on Windows they are two
+exes: one built `--windowed` has no console to write listings to, one built
+`--console` flashes a terminal open when double-clicked.  So `CDPExplorer.exe`
+is the window and `CDPExplorerCli.exe` is the thing typed in a terminal.
 
-The binary KUID format was determined by reverse-engineering and is described here: [KUID Format Specification](kuid-format.md)
+The version is written in three places - `pyproject.toml`,
+`cdpexplorer.__version__` and `installer/Product.wxs` - and they have to agree;
+`build.py` compares the first two before it starts.
 
-## Issues and Feature requests
+The installer installs **for the current user only**, no elevation: both exes
+under `%LOCALAPPDATA%\Programs\CDPExplorer`, a Start Menu shortcut for the
+window, the folder added to the *user* `PATH` so `cdpexplorercli` works from any
+terminal, and an entry in Add/Remove Programs. Rebuilding the same version is
+fine - it replaces the old install.
+
+The name is spelled two ways on purpose. **CDP Explorer**, with a space, is what
+a person reads: the window title, the Start Menu shortcut, the Add/Remove
+Programs entry. **CDPExplorer**, without one, is what a person types:
+`CDPExplorer.exe`, the install folder, the settings folder.
+
+## File format specifications
+
+The Chump (CDP) file format was determined by reverse-engineering and is
+described here: [Chump File Format Specification](chump-format.md)
+
+The binary KUID format was determined by reverse-engineering and is described
+here: [KUID Format Specification](kuid-format.md)
+
+## Related software
+
+- [Chump Editor](https://github.com/SilverGreen93/ChumpEditor) - edit `config.chump` and `config.txt` files
+- [TZarchiver](https://github.com/SilverGreen93/TZarchiver) - extract and create `.tzarc` archives
+- [Kuid Lister](https://github.com/SilverGreen93/KuidLister) - create lists of KUIDs from plain text
+- [Kuid2Hash](https://github.com/SilverGreen93/Kuid2Hash) - convert KUIDs to binary and get the hash folder
+
+## Issues and feature requests
 
 For any bugs, issues or feature requests, use the Issues tab in GitHub.
 
 ## License
 
-This project is licensed under the MIT License - see [LICENSE.md](LICENSE.md) file for details.
+This project is licensed under the MIT License - see [LICENSE.md](LICENSE.md)
+for details.
 
 ## Acknowledgments
 
-This project was possible by doing reverse engineering on the Chump file format (CDP) and no official information was given in regards to this file format from Auran/N3V.
+This project was possible by doing reverse engineering on the Chump file format
+(CDP) and no official information was given in regards to this file format from
+Auran/N3V.
