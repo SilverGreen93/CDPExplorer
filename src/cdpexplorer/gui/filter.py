@@ -5,6 +5,10 @@ tuck themselves out of sight and come back the moment the text changes - so
 the box holds what the listing is showing, not a search someone has to
 re-run.  The X inside the box empties it, and with it the filter.
 
+The box is called "Filter content:" because it reads the assets, while the
+tree's own "Filter files:" box next to it reads the opened files and what
+each asset holds.
+
 "Apply on" narrows the filter from every column to the one the person picks,
 so a kind, a region or a build can be isolated without writing a pattern.
 The table remembers both halves and re-applies them whenever rows are added
@@ -32,7 +36,7 @@ ALL_COLUMNS = "All columns"
 
 
 class FilterBar(QWidget):
-    """The "Filter:" box with its clear button, and the "Apply on" dropdown."""
+    """The "Filter content:" box with its clear button, and the "Apply on" dropdown."""
 
     #: fires after the table has been re-filtered, for the window's count label
     refiltered = pyqtSignal()
@@ -44,7 +48,8 @@ class FilterBar(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 4, 6, 2)
 
-        layout.addWidget(QLabel("Filter:", self))
+        self.caption = QLabel("Filter content:", self)
+        layout.addWidget(self.caption)
         self.filter_field = QLineEdit(self)
         self.filter_field.setClearButtonEnabled(True)
         self.filter_field.setPlaceholderText("KUID, name, kind...")

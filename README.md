@@ -147,12 +147,18 @@ item asks for it.
   them. Picking an asset's kuid in the tree selects its row in the listing
   (and shows it again if the filter had tucked it away). The tree follows
   the listing - open a file or Close all and it is rebuilt to match.
-- The filter box above the listing keeps only the rows whose text says what
-  you type, and it acts on every keystroke - nothing to apply, nothing to
-  re-run. An X inside the box empties it and brings the whole listing back.
-  "Apply on" picks where the text is looked for: any one of the nine columns,
-  or (the default) all of them at once. The filter is case-insensitive, and a
-  newly opened file's rows fall under whatever filter is already written.
+- "Filter files:" above the tree hides the branches its text does not name -
+  a file, a kuid, a folder or one file inside an asset - and opens the branch
+  down to whatever it does name, so a match is never shut away. Clearing it
+  brings the branches back as they were opened before, and a file opened
+  afterwards is filtered by the text already written.
+- The "Filter content:" box above the listing keeps only the rows whose text
+  says what you type, and it acts on every keystroke - nothing to apply,
+  nothing to re-run. An X inside the box empties it and brings the whole
+  listing back. "Apply on" picks where the text is looked for: any one of the
+  nine columns, or (the default) all of them at once. The filter is
+  case-insensitive, and a newly opened file's rows fall under whatever filter
+  is already written.
 - The status line says what was read and what could not be; the corner shows
   how many rows are on screen out of how many were read; the bar between them
   runs while a big pack is being extracted.
@@ -193,7 +199,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         280 tests
+tests/                         288 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

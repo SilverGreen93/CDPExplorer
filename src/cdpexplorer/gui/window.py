@@ -1,4 +1,5 @@
-"""The window: menus down the top, a filter box over the listing, a status line below.
+"""The window: menus on top, the file tree on the left, the filtered listing on
+the right, a status line below.
 
 The window holds no parsing of its own - :mod:`cdpexplorer.chump` reads a CDP
 file and :mod:`.table` shows what came back.  What lives here is the ordering
@@ -39,7 +40,7 @@ from .filter import FilterBar
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
-from .tree import FileTree
+from .tree import FileTree, TreeFilterBar
 
 __all__ = ["CdpWindow"]
 
@@ -84,8 +85,16 @@ class CdpWindow(QMainWindow):
         self.file_tree.asset_chosen.connect(
             lambda kuid: self.table.select_asset(kuid)
         )
+        panel = QWidget()
+        left = QVBoxLayout(panel)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
+        self.tree_filter_bar = TreeFilterBar(self.file_tree, panel)
+        left.addWidget(self.tree_filter_bar)
+        left.addWidget(self.file_tree)
+
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self.file_tree)
+        splitter.addWidget(panel)
         splitter.addWidget(listing)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)

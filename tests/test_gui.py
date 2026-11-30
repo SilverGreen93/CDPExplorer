@@ -488,6 +488,89 @@ def test_a_kuid_picked_in_the_tree_shows_a_filtered_out_row_again(five_st):
 
 
 # ---------------------------------------------------------------------------
+# "Filter files:" above the tree
+# ---------------------------------------------------------------------------
+def visible(item):
+    """The names of an item's children that the filter has not tucked away."""
+    return [
+        text_of(item.child(row))
+        for row in range(item.childCount())
+        if not item.child(row).isHidden()
+    ]
+
+
+def test_the_two_boxes_say_which_half_of_the_window_each_one_reads(window):
+    assert window.filter_bar.caption.text() == "Filter content:"
+    assert window.tree_filter_bar.caption.text() == "Filter files:"
+
+
+def test_the_files_filter_hides_the_file_it_does_not_name(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.tree_filter_bar.filter_field.setText("5st")
+    root = five_st.file_tree.topLevelItem(0)
+    assert not root.child(0).isHidden()
+    assert root.child(1).isHidden()
+    assert not root.isHidden()  # the fixed root always stands
+
+
+def test_naming_a_file_inside_an_asset_keeps_the_branch_to_it(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.tree_filter_bar.filter_field.setText("lxd2_shadow.im")
+    bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
+    shadow = bogey.child(0)
+    assert text_of(shadow) == "lxd2_shadow"
+    assert not bogey.isHidden() and bogey.isExpanded()
+    assert not shadow.isHidden() and shadow.isExpanded()
+    assert visible(shadow) == ["lxd2_shadow.im"]
+    assert visible(bogey) == ["lxd2_shadow"]
+
+
+def test_naming_a_folder_keeps_everything_hanging_under_it(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.tree_filter_bar.filter_field.setText("lxd2_shadow")
+    bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
+    assert visible(bogey) == ["lxd2_shadow"]
+    assert visible(bogey.child(0)) == [
+        "lxd2_shadow.im",
+        "black.texture.txt",
+        "black.tga",
+    ]
+
+
+def test_the_files_filter_hides_a_whole_asset_that_is_not_named(five_st):
+    five_st.tree_filter_bar.filter_field.setText("303030")
+    branch = five_st.file_tree.topLevelItem(0).child(0)
+    assert visible(branch) == ["<kuid:303030:10091>", "<kuid:303030:10092>"]
+
+
+def test_clearing_the_files_filter_bring_back_the_branches_as_they_were_opened(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
+    bogey.setExpanded(True)  # opened by hand
+    five_st.tree_filter_bar.filter_field.setText("black.tga")
+    five_st.tree_filter_bar.filter_field.setText("")
+    assert not bogey.isHidden()
+    assert bogey.isExpanded()
+    untouched = five_st.file_tree.topLevelItem(0).child(0).child(0)
+    assert not untouched.isExpanded()  # never opened by hand, so still shut
+
+
+def test_the_files_filter_applies_to_a_file_opened_after_it_was_written(five_st):
+    five_st.tree_filter_bar.filter_field.setText("kuid 393457")
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    root = five_st.file_tree.topLevelItem(0)
+    assert root.child(0).isHidden()
+    assert not root.child(1).isHidden()
+
+
+def test_the_files_filter_leaves_the_listing_alone(five_st):
+    five_st.tree_filter_bar.filter_field.setText("black.tga")
+    assert five_st.table.rowCount() == 5
+    assert not five_st.table.isRowHidden(0)
+    assert five_st.lbl_count.text() == "5 assets."
+
+
+# ---------------------------------------------------------------------------
 # the clipboard
 # ---------------------------------------------------------------------------
 def test_the_kuid_list_goes_on_the_clipboard(five_st, qapp):

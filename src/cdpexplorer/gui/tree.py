@@ -6,6 +6,12 @@ asset's kuid, and under each asset the files and folders it carries, in the
 order the pack lists them.  It never sorts, because the pack's own order is
 what somebody unpacking an asset expects to see.
 
+"Filter files:" above the tree tucks away what the typed text does not name,
+whether that is a file, an asset's kuid, a folder or one file inside an
+asset.  A branch stays when anything under it is named, and stays open, so a
+match is never shut behind a collapsed branch; clearing the box brings back
+the tree exactly as its branches were opened before.
+
 The tree follows the listing: it is rebuilt from the same assets the table
 shows whenever a file is opened or closed, so the two can never disagree.
 Picking an asset's kuid in the tree is a way to find it in the listing,
@@ -15,11 +21,18 @@ which is the one thing here worth doing back.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem
+from PyQt6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QWidget,
+)
 
 from ..asset import Asset
 
-__all__ = ["FileTree", "ROOT_LABEL"]
+__all__ = ["FileTree", "TreeFilterBar", "ROOT_LABEL"]
 
 #: the tree's fixed root: everything opened hangs under it
 ROOT_LABEL = "All opened files"
@@ -46,13 +59,18 @@ class FileTree(QTreeWidget):
         self.itemClicked.connect(self._clicked)
         self._root = QTreeWidgetItem(self, [ROOT_LABEL])
         self._root.setExpanded(True)
+        #: what "Filter files:" holds, so a rebuild filters the new branches too
+        self.filter_text = ""
+        #: how the branches stood before a filter opened more of them
+        self._opened: dict[str, bool] | None = None
 
     def set_assets(self, assets: list[Asset]) -> None:
         """Rebuild the tree from the assets on screen, grouped by their file.
 
         The files keep the order they were opened in, and the assets keep
         the order each file lists them, so the tree says what the listing
-        says.
+        says.  Whatever is written in "Filter files:" is applied to the new
+        branches at once.
         """
         self._root.takeChildren()
         files: dict = {}
@@ -66,6 +84,87 @@ class FileTree(QTreeWidget):
                 files[asset.source] = file_item
             self._add_asset(file_item, asset)
         self._root.setExpanded(True)
+        self.set_filter_text(self.filter_text)
+
+    # ------------------------------------------------------------------
+    # filtering
+    # ------------------------------------------------------------------
+    def set_filter_text(self, text: str) -> None:
+        """Hide the branches ``text`` does not name; empty shows everything.
+
+        A match at any level is enough: name a file and its assets come with
+        it, name one texture and the road to it - the file, the kuid, any
+        folder - stays open so the match can be seen.
+        """
+        self.filter_text = text
+        needle = text.strip().casefold()
+        if needle:
+            if self._opened is None:
+                self._opened = self._branch_states()
+            self._filter_branch(self._root, needle)
+            # the root is fixed: an empty-looking tree says more than no tree
+            self._root.setHidden(False)
+            self._root.setExpanded(True)
+        else:
+            self._unhide(self._root)
+            if self._opened is not None:
+                self._restore(self._opened)
+                self._opened = None
+
+    def _filter_branch(self, item: QTreeWidgetItem, needle: str) -> bool:
+        """Whether this item or anything under it is named; the rest are hidden.
+
+        Depth first: an item that is not named itself still stays when a
+        child's recursion reports a match further down.
+        """
+        if needle in item.text(0).casefold():
+            item.setHidden(False)
+            item.setExpanded(True)
+            self._unhide(item)
+            return True
+        kept = False
+        for row in range(item.childCount()):
+            if self._filter_branch(item.child(row), needle):
+                kept = True
+        item.setHidden(not kept)
+        if kept:
+            item.setExpanded(True)
+        return kept
+
+    def _unhide(self, item: QTreeWidgetItem) -> None:
+        """Every descendant of ``item`` back in sight; their opening is left alone."""
+        for row in range(item.childCount()):
+            child = item.child(row)
+            child.setHidden(False)
+            self._unhide(child)
+
+    # ------------------------------------------------------------------
+    # remembering how far the branches were opened
+    # ------------------------------------------------------------------
+    def _branch_states(self) -> dict[str, bool]:
+        """Every branch that has children, by where it hangs in the tree."""
+        states: dict[str, bool] = {}
+        self._collect(self._root, states)
+        return states
+
+    def _collect(self, item: QTreeWidgetItem, states: dict[str, bool]) -> None:
+        if item.childCount():
+            states[_path_of(item)] = item.isExpanded()
+            for row in range(item.childCount()):
+                self._collect(item.child(row), states)
+
+    def _restore(self, states: dict[str, bool]) -> None:
+        """The opening of a filter run undone; new branches get their default."""
+        self._reopen(self._root, states)
+
+    def _reopen(self, item: QTreeWidgetItem, states: dict[str, bool]) -> None:
+        if item.childCount():
+            # a branch that was not there when the filter started is opened
+            # as a fresh one always is: files and the root yes, an asset no
+            path = _path_of(item)
+            item.setExpanded(states[path] if path in states else _default_open(item))
+            for row in range(item.childCount()):
+                self._reopen(item.child(row), states)
 
     # ------------------------------------------------------------------
     def _add_asset(self, file_item: QTreeWidgetItem, asset: Asset) -> None:
@@ -91,3 +190,46 @@ class FileTree(QTreeWidget):
         kuid = item.data(0, _KUID_ROLE)
         if kuid:
             self.asset_chosen.emit(str(kuid))
+
+
+class TreeFilterBar(QWidget):
+    """The "Filter files:" box over the tree, with its clear button."""
+
+    def __init__(self, tree: FileTree, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.tree = tree
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 4, 6, 2)
+
+        self.caption = QLabel("Filter files:", self)
+        layout.addWidget(self.caption)
+
+        self.filter_field = QLineEdit(self)
+        self.filter_field.setClearButtonEnabled(True)
+        self.filter_field.setPlaceholderText("file, kuid, folder...")
+        self.filter_field.setToolTip(
+            "Hide everything the text does not name - a .cdp file, an asset's "
+            "kuid, a folder or a file inside an asset"
+        )
+        layout.addWidget(self.filter_field, 1)
+
+        self.filter_field.textChanged.connect(tree.set_filter_text)
+
+
+def _path_of(item: QTreeWidgetItem) -> str:
+    """Where an item hangs: its names, from the root down.
+
+    A folder called ``b`` under one asset and a ``b`` under another are two
+    branches, so the whole run of names is the key, not the name alone.
+    """
+    parts = []
+    while item is not None:
+        parts.append(item.text(0))
+        item = item.parent()
+    return "/".join(reversed(parts))
+
+
+def _default_open(item: QTreeWidgetItem) -> bool:
+    """A fresh branch's opening: the root and the files open, an asset does not."""
+    return item is not None and (item.parent() is None or item.parent().parent() is None)
