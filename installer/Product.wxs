@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CDPExplorer - per-user MSI installer (WiX v5).
+
+  Packages the two PyInstaller one-file exes from dist\ (listing window + CLI)
+  into a single small MSI that installs for the current user only: no
+  elevation, files under %LOCALAPPDATA%\Programs\CDPExplorer, a Start Menu
+  shortcut for the window (the CLI is meant to be used from a terminal, so it
+  gets none), the folder added to the user's PATH so `cdpexplorercli` works
+  from any terminal, and a normal Add/Remove Programs entry.  Reinstalling the
+  same version over an existing install is allowed (AllowSameVersionUpgrades),
+  which is what makes it easy to drop a rebuilt MSI of the same version onto
+  the same machine.
+
+  Build with installer\build.ps1 (build the exes first with build.py), or
+  manually (always -arch x64 - see the comment inside <Package>):
+
+    wix build installer\Product.wxs -arch x64 -ext WixToolset.UI.wixext -d Version=5.0 -o CDPExplorer-5.0.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <?ifndef Version?><?define Version = "5.0" ?><?endif?>
+  <?ifndef DistDir?><?define DistDir = "..\dist" ?><?endif?>
+  <?ifndef AssetsDir?><?define AssetsDir = "..\assets" ?><?endif?>
+
+  <Package Name="CDP Explorer"
+           Manufacturer="SilverGreen93"
+           Version="$(var.Version)"
+           UpgradeCode="F3CB8E74-1EFD-4184-96D1-46397DCAF799"
+           Language="1033"
+           Scope="perUser"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <!--
+      "perUser" produces a pure per-user package: ALLUSERS is left unset, so
+      Windows Installer always uses the per-user context and no elevation is
+      ever attempted.  (Windows Installer records installation data -
+      including the Add/Remove Programs entry - under HKLM for every MSI
+      regardless of scope; the files, shortcuts and PATH below are what
+      install per-user.)
+
+      The package must also be built 64-bit (wix build -arch x64, see
+      installer\build.ps1): WiX defaults to an x86 package, whose ARP entry
+      lands in the HKLM\...\Uninstall\Wow6432Node sub-hive instead of the
+      64-bit view.  The exes are 64-bit anyway.
+    -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Setup wizard: Welcome -> Verify Ready -> progress -> Finish. -->
+    <UIRef Id="InstallWizard" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.AssetsDir)\cdpexplorer.ico" />
+    <!--
+      Add/Remove Programs details.  WiX v4+ already publishes DisplayName,
+      DisplayVersion and Publisher from the Package attributes, but pinning
+      them as properties costs nothing; the Support/Contact/Comments values
+      must come from the ARP*-prefixed property names (plain URLInfoAbout/
+      Contact are not published).
+
+      Everything a person only reads is spelled "CDP Explorer", with a space;
+      every name that is typed or stored - CDPExplorer.exe, the install folder,
+      the HKCU keys, the Start Menu folder, this MSI's own file name - stays
+      "CDPExplorer", without one.
+    -->
+    <Property Id="DisplayName" Value="CDP Explorer" />
+    <Property Id="DisplayVersion" Value="$(var.Version)" />
+    <Property Id="Publisher" Value="SilverGreen93" />
+    <Property Id="ARPCOMMENTS" Value="Trainz .cdp asset browser (GUI + command line)." />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/SilverGreen93/CDPExplorer" />
+    <Property Id="ARPCONTACT" Value="https://github.com/SilverGreen93/CDPExplorer" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Installs under %LOCALAPPDATA%\Programs\CDPExplorer (no admin). -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="CDPExplorer" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Start Menu shortcuts (per-user, shown for the installing user). -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationMenuFolder" Name="CDPExplorer" />
+    </StandardDirectory>
+
+    <Feature Id="MainApplication" Title="CDPExplorer" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="UserPath" />
+      <ComponentRef Id="ProgramsFolderCleanup" />
+    </Feature>
+
+  </Package>
+
+  <!--
+    Everything installed under %LOCALAPPDATA% follows the two per-user rules
+    Windows Installer checks (wix msi validate, ICE38 and ICE64): each
+    component keys off an HKCU registry value instead of a file, and every
+    folder the install creates gets a RemoveFile entry, so a repair re-copies
+    the files it should and an uninstall leaves no empty folders behind.
+  -->
+  <Fragment>
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Component Id="InstallFolderCleanup" Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKCU" Key="Software\CDPExplorer" Name="InstallFolder"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+      <!--
+        A component that keys off a registry value *and* carries a file cannot
+        use WiX's auto-generated GUID (WIX0230), so these two are pinned: the
+        GUIDs stay put across versions, which is what lets MajorUpgrade replace
+        an old install instead of leaving it behind.
+      -->
+      <Component Id="GuiExeComp" Guid="E252EBCE-E4B9-4151-9B54-10BB3C6A5932">
+        <RegistryValue Root="HKCU" Key="Software\CDPExplorer" Name="GuiExe"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <File Source="$(var.DistDir)\CDPExplorer.exe" />
+      </Component>
+      <!--
+        The CLI exe is renamed to cdpexplorercli.exe on install: that is the
+        lower-case name you type in a terminal, and it cannot be the shorter
+        cdpexplorer.exe because Windows paths ignore case, so that name is
+        already taken here by the window's CDPExplorer.exe.
+      -->
+      <Component Id="CliExeComp" Guid="25988F1B-BE83-4C5E-A7C5-8A28BB49CE25">
+        <RegistryValue Root="HKCU" Key="Software\CDPExplorer" Name="CliExe"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <File Id="CliExeFile" Source="$(var.DistDir)\CDPExplorerCli.exe" Name="cdpexplorercli.exe" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- %LOCALAPPDATA%\Programs is shared with other per-user installs, so it
+       is only ever removed when it is already empty. -->
+  <Fragment>
+    <Component Id="ProgramsFolderCleanup" Directory="LocalProgramsFolder">
+      <RegistryValue Root="HKCU" Key="Software\CDPExplorer" Name="ProgramsFolder"
+                     Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveProgramsFolder" On="uninstall" />
+    </Component>
+  </Fragment>
+
+  <Fragment>
+    <Component Id="StartMenuShortcut" Directory="ApplicationMenuFolder">
+      <RegistryValue Root="HKCU"
+                     Key="Software\CDPExplorer"
+                     Name="StartMenuShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+      <Shortcut Id="ApplicationShortcut"
+                Name="CDP Explorer"
+                Description="Trainz .cdp asset browser"
+                Target="[INSTALLFOLDER]CDPExplorer.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveApplicationMenuFolder" On="uninstall" />
+    </Component>
+  </Fragment>
+
+  <!--
+    Put the install folder on the *user* PATH (HKCU Environment, the standard
+    per-user mechanism) so `cdpexplorercli` works from any terminal; WiX
+    appends on install and takes the value back out on uninstall.
+  -->
+  <Fragment>
+    <Component Id="UserPath" Guid="*">
+      <RegistryValue Root="HKCU"
+                     Key="Software\CDPExplorer"
+                     Name="Path"
+                     Type="string"
+                     Value="[INSTALLFOLDER]"
+                     KeyPath="yes" />
+      <Environment Id="InstallFolderOnPath"
+                   Name="PATH"
+                   Value="[INSTALLFOLDER]"
+                   Action="set"
+                   System="no"
+                   Part="last" />
+    </Component>
+  </Fragment>
+
+  <!--
+    Standard WiX dialogs forming a simple wizard for the per-user install:
+    Welcome -> Verify Ready (Install) -> progress -> Finish.  Repair/Remove
+    from Programs and Features uses the maintenance dialogs.  The standard
+    sequence shows ProgressDlg, the Verify Ready and Finish dialogs.
+  -->
+  <Fragment>
+    <UI Id="InstallWizard">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+      <DialogRef Id="VerifyReadyDlg" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <DialogRef Id="MaintenanceTypeDlg" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+
+</Wix>
