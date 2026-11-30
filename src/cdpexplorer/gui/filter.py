@@ -59,7 +59,7 @@ class FilterBar(QWidget):
         layout.addWidget(self.caption)
         self.filter_field = QLineEdit(self)
         self.filter_field.setClearButtonEnabled(True)
-        self.filter_field.setPlaceholderText("KUID, name, kind...")
+        self.filter_field.setPlaceholderText("KUID, username, kind...")
         layout.addWidget(self.filter_field, 1)
 
         layout.addWidget(QLabel("Apply on", self))

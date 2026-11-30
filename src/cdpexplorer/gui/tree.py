@@ -243,7 +243,7 @@ class TreeFilterBar(QWidget):
 
         self.filter_field = QLineEdit(self)
         self.filter_field.setClearButtonEnabled(True)
-        self.filter_field.setPlaceholderText("file, kuid, folder...")
+        self.filter_field.setPlaceholderText("KUID, file, folder...")
         self.filter_field.setToolTip(
             "Hide everything the text does not name - a .cdp file, an asset's "
             "kuid, a folder or a file inside an asset"
