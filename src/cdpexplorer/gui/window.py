@@ -200,15 +200,17 @@ class CdpWindow(QMainWindow):
         The Asset menu is the context menu: the same items, the same words, the
         same shortcuts printed beside them, because both places are filled from
         the two lists written here.  Which half the Asset menu shows follows
-        the listing - one asset picked out, or a run of them - and a shortcut
-        belongs to the half it is written on, so Ctrl+C means "this one asset"
-        and is quiet while a run is selected.
+        the listing - one asset picked out, or a run of them - and the three
+        keys are written on both halves, on the item of each half that does the
+        same thing: Ctrl+C a kuid or a list of them, Ctrl+I the kuid and name of
+        one asset or of every asset in the run, Ctrl+X one file or a folder of
+        them.  Only one half is ever shown, so the two items sharing a key never
+        compete for the key: what is on screen is what the key does.
 
         A ``None`` in a group is the line between its copies and the rest.  The
         item both halves have, "Copy Asset details", is written twice: a menu
         keeps one item in one place, and the two halves put it in different
-        places.  Only the single asset's copy carries the shortcut, which is
-        what makes the other half's copy read as an item without one.
+        places.
         """
         self._one_items = [
             self._asset_action("Copy &KUID", "Ctrl+C", self.copy_kuid),
@@ -218,14 +220,14 @@ class CdpWindow(QMainWindow):
             self._asset_action("E&xtract as individual CDP...", "Ctrl+X", self._extract_these),
         ]
         self._many_items = [
-            self._asset_action("Copy &KUID list", None, self._copy_kuid_list),
-            self._asset_action("Copy Asset &list", None, self._copy_asset_list),
+            self._asset_action("Copy &KUID list", "Ctrl+C", self._copy_kuid_list),
+            self._asset_action("Copy Asset &list", "Ctrl+I", self._copy_asset_list),
             self._asset_action("Copy Asset &details", None, self._copy_rows),
             None,
             self._asset_action("E&xport KUID list...", None, self._export_kuids),
             self._asset_action("Export &Asset list...", None, self._export_names),
             self._asset_action("Export Asset details...", None, self._export_rows),
-            self._asset_action("Extract as individual &CDPs...", None, self._extract_these),
+            self._asset_action("Extract as individual &CDPs...", "Ctrl+X", self._extract_these),
         ]
         self._one_shown = self._fill_asset_commands(menu, self._one_items)
         self._many_shown = self._fill_asset_commands(menu, self._many_items)

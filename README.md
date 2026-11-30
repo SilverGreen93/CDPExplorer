@@ -161,11 +161,15 @@ menu item asks for it.
   individual CDP... (Ctrl+X), which asks for one `.cdp` file to write - the only
   kind offered, since it is the only kind that can be written. A run of rows
   gives the listing's items instead: the same three copies for the whole group,
-  then Export KUID list... and Export Asset list... to a `.txt` you name, Export
-  Asset details... to a `.csv` with a header row, and Extract as individual CDPs...
-  to a folder. The half on show follows the selection, and a shortcut belongs to
-  the half it is written on, so Ctrl+C means one asset and is quiet over a run.
-  A double-click on a row is Extract as individual CDP...
+  with the same three keys on them - Ctrl+C the kuids of every row picked, Ctrl+I
+  the kuid and name of each, one per line, Ctrl+X the whole run as one `.cdp`
+  each into a folder - then Export KUID list... and Export Asset list... to a
+  `.txt` you name, Export Asset details... to a `.csv` with a header row, and
+  Extract as individual CDPs... to a folder. The half on show follows the
+  selection, and each of the three keys is written on the item of that half that
+  does the same thing, so Ctrl+C copies one kuid for one row and a list of them
+  for a run; the hidden half stays quiet, and the grid's own Ctrl+C for copying
+  cells is not reached. A double-click on a row is Extract as individual CDP...
 - A right click asks about whatever is under the cursor: one row gets that
   asset's items, several rows get the listing's. The tree answers at its root, at
   a file and at an asset's kuid - a file branch and the root are asked about the

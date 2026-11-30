@@ -1531,19 +1531,23 @@ def test_the_shortcuts_are_written_on_the_items_that_take_them(five_st, qapp):
     }
 
 
-def test_the_listing_items_bring_no_shortcuts_of_their_own(five_st, qapp):
-    """Even the item both halves have, which carries its shortcut on one side."""
+def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
+    """The same three keys, each on the item that does the same thing.
+
+    Only one half of the Asset menu is ever on show, so the two items that
+    share a key are never there together to compete for it.
+    """
     on_screen(five_st, qapp)
     choose_rows(five_st, 0, 1)
 
     assert written_shortcuts(five_st) == {
-        "Copy KUID list": "",
-        "Copy Asset list": "",
+        "Copy KUID list": "Ctrl+C",
+        "Copy Asset list": "Ctrl+I",
         "Copy Asset details": "",
         "Export KUID list...": "",
         "Export Asset list...": "",
         "Export Asset details...": "",
-        "Extract as individual CDPs...": "",
+        "Extract as individual CDPs...": "Ctrl+X",
     }
 
 
@@ -1606,14 +1610,15 @@ def test_the_kuid_shortcut_copies_the_asset_the_listing_points_at(five_st, qapp)
     assert qapp.clipboard().text() == "<kuid:5699:320014>"
 
 
-def test_the_details_shortcut_copies_that_asset_s_row(five_st, qapp):
+def test_the_asset_shortcut_copies_that_asset_s_kuid_and_name(five_st, qapp):
+    """Ctrl+I is "Copy Asset": the kuid and the name together."""
     on_screen(five_st, qapp)
     qapp.clipboard().setText("left alone")
     five_st.table.setCurrentCell(0, 0)
 
     type_shortcut(qapp, five_st, Qt.Key.Key_I)
 
-    assert qapp.clipboard().text().startswith("<kuid:303030:10091>,Al_trava_1,scenery,")
+    assert qapp.clipboard().text() == "<kuid:303030:10091> Al_trava_1"
 
 
 def test_the_extract_shortcut_asks_for_the_file_to_write(five_st, qapp, picks, tmp_path):
@@ -1648,21 +1653,42 @@ def test_the_whole_pack_is_extracted_from_the_File_menu(five_st, qapp, picks, tm
     assert len(list(tmp_path.iterdir())) == 5
 
 
-def test_the_shortcuts_of_items_that_are_not_shown_are_quiet(five_st, qapp):
-    """Ctrl+C and Ctrl+I belong to the single asset's items, not to a run.
-
-    The listing has a Ctrl+C of its own, the ordinary one that copies the cells
-    out to a spreadsheet; what must not happen is one asset's command running
-    over a run of rows.
-    """
+def test_the_kuid_shortcut_copies_the_kuids_of_a_run_of_rows(five_st, qapp):
+    """The same Ctrl+C over a run of rows is the run's "Copy KUID list"."""
     on_screen(five_st, qapp)
     choose_rows(five_st, 0, 1, 2)
-    five_st.status_message("nothing done yet")
 
     type_shortcut(qapp, five_st, Qt.Key.Key_C)
 
-    assert labels(asset_menu(five_st)) == MANY
-    assert five_st.lbl_status.text() == "nothing done yet"
+    assert qapp.clipboard().text() == (
+        "<kuid:303030:10091>,<kuid:5699:3200131>,<kuid:303030:10092>"
+    )
+
+
+def test_the_asset_shortcut_copies_a_run_of_rows_one_per_line(five_st, qapp):
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1)
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_I)
+
+    assert qapp.clipboard().text() == (
+        "<kuid:303030:10091> Al_trava_1" + os.linesep
+        + "<kuid:5699:3200131> 0wires 0 pylons cat bridge1" + os.linesep
+    )
+
+
+def test_the_extract_shortcut_asks_for_the_folder_a_run_is_written_in(
+    five_st, qapp, picks, tmp_path
+):
+    """Ctrl+X over a run asks for a folder, not for one file."""
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1, 2)
+    picks.choose = [str(tmp_path)]
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_X)
+    wait_for_extraction(five_st, qapp)
+
+    assert len(list(tmp_path.iterdir())) == 3
 
 
 # ---------------------------------------------------------------------------
