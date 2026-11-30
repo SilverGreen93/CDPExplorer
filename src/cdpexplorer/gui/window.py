@@ -72,6 +72,11 @@ _FILE_FILTER = (
 _TXT_FILTER = "Text files (*.txt);;All files (*)"
 _CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
+#: what the extraction dialog offers: one kind, because one kind is what can be
+#: written.  An asset taken out of a pack comes back as a CDP file, whether it
+#: came from a .cdp or from a loose .chump, and a .chump is never written here
+_CDP_FILTER = "CDP files (*.cdp)"
+
 
 class CdpWindow(QMainWindow):
     """The main window: a listing of assets from one or more CDP files."""
@@ -475,8 +480,14 @@ class CdpWindow(QMainWindow):
     def _extract_to_file(self, asset: Asset) -> None:
         """Ask for one .cdp file and write this one asset into it.
 
+        Only one kind of file is offered, because only one kind can be written:
+        what comes out of a pack is a CDP file whatever went into it, and a
+        loose .chump is not something this program writes.
+
         The name the dialog starts with is the one the settings ask for, less
-        the ".cdp" that :func:`cdpexplorer.chump.write_asset` puts back on.
+        the ".cdp" that :func:`cdpexplorer.chump.write_asset` puts back on; the
+        same is done to whatever the dialog was answered with, so an ending
+        typed by hand or added by the dialog cannot turn into "x.cdp.cdp".
         Whatever is already at that name does not stop the write: a file asked
         for by name is a file that is wanted, and a name that is taken gets a
         number added.
@@ -484,13 +495,15 @@ class CdpWindow(QMainWindow):
         folder = Path(asset.source).parent if asset.source else Path(self._last_folder())
         suggested = str(folder / self._name_without_suffix(asset))
         name, _ = QFileDialog.getSaveFileName(
-            self, "Extract as individual CDP", suggested, _FILE_FILTER
+            self, "Extract as individual CDP", suggested, _CDP_FILTER
         )
         if not name:
             return
+        suffix = Path(name).suffix.lower()
+        base = name[: -len(suffix)] if suffix in _OPEN_SUFFIXES else name
         try:
             packed = extract_assets(asset.source, [asset])
-            written = write_asset(packed[0][1], name, SavePolicy.RENAME)
+            written = write_asset(packed[0][1], base, SavePolicy.RENAME)
         except (ChumpError, OSError) as exc:
             self.status_message(f"Could not write {name}: {exc}")
             QMessageBox.warning(self, DISPLAY_NAME, f"Could not write the CDP file:\n{exc}")

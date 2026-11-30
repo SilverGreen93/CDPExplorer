@@ -914,6 +914,27 @@ def test_one_asset_extracted_from_the_menu_goes_to_the_file_it_is_named(
     assert "Wrote" in five_st.lbl_status.text()
 
 
+def test_the_extract_dialog_offers_one_kind_of_file_only(five_st, picks, tmp_path):
+    """An asset coming out of a pack is a CDP file: nothing else is on offer."""
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    picks.choose = [str(tmp_path / "one.cdp")]
+    five_st.extract_selected()
+
+    assert picks.asked[0][3] == "CDP files (*.cdp)"
+
+
+def test_an_extraction_named_as_a_chump_is_still_written_as_a_CDP(
+    five_st, picks, tmp_path
+):
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    picks.choose = [str(tmp_path / "kuid 303030 10091.chump")]
+    five_st.extract_selected()
+
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 303030 10091.cdp"]
+
+
 def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):
     picks.choose = [str(tmp_path)]
     window.extract_selected()

@@ -154,7 +154,8 @@ menu item asks for it.
 - A right click asks the same questions about whatever is under the cursor. On
   one row that is the asset's own menu: Copy KUID, Copy Asset (kuid and name
   together), Copy Asset details (the row as CSV text) and Extract as individual
-  CDP..., which asks for one file to write. On several rows - or on a file's
+  CDP..., which asks for one `.cdp` file to write - the only kind offered,
+  since it is the only kind that can be written. On several rows - or on a file's
   branch in the tree, or on the root, which means every opened file - it is the
   listing's menu: the same three copies for the whole group, then Export KUID
   list... and Export Asset list... to a `.txt` you name, Export Asset details...
@@ -231,7 +232,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         332 tests
+tests/                         334 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
