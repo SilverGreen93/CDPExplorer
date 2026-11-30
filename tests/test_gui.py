@@ -1728,9 +1728,40 @@ def test_the_window_remembers_the_size_it_was_closed_at(qapp):
     written = json.loads(kept.settings_file().read_text(encoding="utf-8"))
     assert written["window_width"] == 640
     assert written["window_height"] == 400
+    assert written["window_maximized"] is False
 
     again = CdpWindow()
     assert (again.width(), again.height()) == (640, 400)
+    assert not again.isMaximized()
+    again.close()
+
+
+def test_a_window_left_maximized_comes_back_maximized(qapp):
+    """Maximized is remembered beside the size, and takes precedence."""
+    win = CdpWindow()
+    win.resize(640, 400)
+    on_screen(win, qapp)
+    win.showMaximized()
+    qapp.processEvents()
+    assert win.isMaximized(), "the window has to really be maximized to be remembered so"
+    normal = (win.normalGeometry().width(), win.normalGeometry().height())
+    maximized = (win.width(), win.height())
+    win.close()
+
+    written = json.loads(kept.settings_file().read_text(encoding="utf-8"))
+    assert written["window_maximized"] is True
+    assert (written["window_width"], written["window_height"]) == normal, (
+        "what is kept is the size the window goes back to, not the screen's size"
+    )
+    assert normal != maximized
+
+    again = CdpWindow()
+    on_screen(again, qapp)
+    assert again.isMaximized()
+
+    again.showNormal()
+    qapp.processEvents()
+    assert (again.width(), again.height()) == normal
     again.close()
 
 

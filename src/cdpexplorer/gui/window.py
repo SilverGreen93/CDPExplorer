@@ -305,18 +305,30 @@ class CdpWindow(QMainWindow):
         bar.addPermanentWidget(self.lbl_count)
 
     def _restore_size(self) -> None:
-        """Open as big as the window was when it was last closed."""
+        """Open as big as the window was last closed - maximized if it was.
+
+        The maximized state is put on before the window is ever shown, so it
+        arrives maximized rather than growing in front of the eyes.  The size
+        remembered beside it is the one the window goes back to when the
+        maximized state is dropped, which is why a maximized window does not
+        write the screen's size as its own.
+        """
         width = int(self.settings.get("window_width", 0, as_=int) or 0)
         height = int(self.settings.get("window_height", 0, as_=int) or 0)
         if width > 100 and height > 100:
             self.resize(width, height)
         else:
             self.resize(900, 520)
+        if self.settings.get("window_maximized", as_=bool):
+            self.setWindowState(Qt.WindowState.WindowMaximized)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """Remember the size before the window goes away."""
-        self.settings.set("window_width", self.width())
-        self.settings.set("window_height", self.height())
+        """Remember the size and the maximized state before the window goes away."""
+        maximized = self.isMaximized()
+        size = self.normalGeometry().size() if maximized else self.size()
+        self.settings.set("window_width", size.width())
+        self.settings.set("window_height", size.height())
+        self.settings.set("window_maximized", maximized)
         if self.worker is not None and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait(3000)

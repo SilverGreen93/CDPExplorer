@@ -49,9 +49,12 @@ _DEFAULTS = {
     "file_use_kuid2": False,
     # what to do when the file is already there: rename, overwrite or skip
     "file_save_policy": "rename",
-    # the main window's size, so it opens as big as it was left
+    # the main window's size, so it opens as big as it was left: the size it
+    # had when it was not maximized, whichever way it was closed
     "window_width": 0,
     "window_height": 0,
+    # and whether it was maximized when it was last closed
+    "window_maximized": False,
 }
 
 

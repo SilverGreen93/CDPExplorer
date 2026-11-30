@@ -119,6 +119,7 @@ def test_the_file_is_read_as_json_by_a_person(where):
         "file_save_policy",
         "window_width",
         "window_height",
+        "window_maximized",
     }
 
 
@@ -163,6 +164,21 @@ def test_a_number_is_not_a_yes(where):
 def test_the_caller_always_gets_an_answer(where):
     assert Settings(where).get("window_width", 640) == 0  # the default wins
     assert Settings(where).get("no such setting", "fallback") == "fallback"
+
+
+def test_a_window_left_maximized_is_remembered_that_way(where):
+    settings = Settings(where)
+    assert settings.get("window_maximized", as_=bool) is False  # nothing said yet
+
+    settings.set("window_maximized", True)
+
+    assert json.loads(where.read_text(encoding="utf-8"))["window_maximized"] is True
+    assert Settings(where).get("window_maximized", as_=bool) is True
+
+
+def test_a_window_maximized_written_as_text_is_nothing_remembered(where):
+    where.write_text(json.dumps({"window_maximized": "sure"}), encoding="utf-8")
+    assert Settings(where).get("window_maximized", as_=bool) is False
 
 
 # ---------------------------------------------------------------------------

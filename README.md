@@ -208,7 +208,9 @@ menu item asks for it.
   end. The example name right under the box shows what the pattern makes as
   you type. The two ticks (`--underscores`, `--kuid2`) and the collision
   choice sit under it.
-- The window comes back the size it was closed at.
+- The window comes back the size it was closed at, and maximized if it was
+  closed maximized; un-maximizing it goes back to that remembered size rather
+  than to the screen's.
 
 The settings are stored in:
 
@@ -217,9 +219,9 @@ The settings are stored in:
 ~/.config/CDPExplorer/settings.json    (elsewhere)
 ```
 
-They are the naming rules and the window size, and the command line ignores
-them: a terminal run is named by its switches, so the same command does the
-same thing on any machine.
+They are the naming rules and the window's size and maximized state, which the
+command line ignores: a terminal run is named by its switches, so the same
+command does the same thing on any machine.
 
 ## Project layout
 
