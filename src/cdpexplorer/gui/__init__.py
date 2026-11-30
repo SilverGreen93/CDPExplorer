@@ -1,0 +1,50 @@
+"""The PyQt6 front end: a window listing the assets of one or more CDP files.
+
+The pieces are split so each can be read on its own:
+
+``resources.py``        the app's own strings, and its icon
+``table.py``            the listing: columns, selection, searching
+``window.py``           the window: menus, drag & drop, status bar
+``extract.py``          writing assets out, in a worker thread
+``settings_dialog.py``  how exported files are named and when they are kept
+``find_dialog.py``      the search box
+
+The CDP files themselves are read by :mod:`cdpexplorer.chump`, which knows
+nothing about Qt; this package only draws.
+
+``run_gui`` is what the ``cdpexplorer-gui`` script and the GUI exe call; paths
+named on the command line are read straight away.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from PyQt6.QtWidgets import QApplication
+
+from .resources import APP_NAME, APP_TITLE, DISPLAY_NAME, window_icon
+from .window import CdpWindow
+
+__all__ = ["APP_NAME", "APP_TITLE", "DISPLAY_NAME", "CdpWindow", "main", "run_gui"]
+
+
+def run_gui(paths: list[str] | None = None) -> int:
+    """Launch the GUI. Returns the process exit code."""
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    icon = window_icon()
+    if icon:
+        app.setWindowIcon(icon)
+    window = CdpWindow(paths)
+    window.show()
+    return app.exec()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the ``cdpexplorer-gui`` script."""
+    if argv is None:
+        argv = sys.argv[1:]
+    return run_gui(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(run_gui())

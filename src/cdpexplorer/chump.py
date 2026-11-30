@@ -1,0 +1,451 @@
+"""Reader for the Trainz CHUMP container (``.cdp`` / ``.chump``).
+
+A CDP file holds its contents as a tree of tags, all little-endian::
+
+    header  "ACS$" | version u32 | reserved u32 | content length u32
+    tag     tag length u32 | name length u8 | name | NUL | type u8 | value
+
+A tag length counts everything after itself - the name length byte, the name
+and its NUL, the type byte and the value - which for a container is the whole
+run of its sub-tags, each of those including their own length field.  The
+content length in the header likewise counts only what follows it.  Names and
+strings are plain bytes in the file, read here as UTF-8.
+
+    type 00  container   01 int32   02 float32   03 string
+    type 04  binary      05 null    0d kuid (8 bytes)
+
+This module only reads what a listing and an extraction need: the assets in
+the top-level ``assets`` container, and each asset's few listing tags.  The
+rest of the tree - a sub-container's meshes, textures and config tags - is
+stepped over by length, which is what keeps a large pack file cheap to open.
+Each asset remembers where it lives in the file so it can be written back out
+without the file being read again.
+
+:func:`extract_asset` writes one asset back out as its own CDP file: the same
+header, the asset wrapped in an ``assets`` container, and the closing tags a
+pack needs (``contents-table``, an empty ``kuid-table`` and
+``obsolete-table``, ``kind "archive"``, ``package-version`` and
+``username``), written as the game writes them.
+"""
+
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+
+from .asset import Asset
+from .kuid import KUID_BYTES, Kuid
+
+__all__ = [
+    "CHUMP_MAGIC",
+    "ChumpError",
+    "SavePolicy",
+    "extract_asset",
+    "extract_assets",
+    "read_assets",
+    "read_assets_from",
+    "write_asset",
+]
+
+#: every chump file starts with these four bytes
+CHUMP_MAGIC = b"ACS$"
+#: signature, version, reserved and content length
+HEADER_SIZE = 16
+
+CONTAINER = 0x00
+INT32 = 0x01
+FLOAT32 = 0x02
+STRING = 0x03
+BINARY = 0x04
+NULL = 0x05
+KUID = 0x0D
+
+_TEXT_ENCODING = "utf-8"
+
+#: an asset's own container header in a written-out CDP: 4 length + 1 name
+#: length + "assets" + NUL + 1 type byte
+_ASSETS_HEADER_SIZE = 13
+
+#: the tags every CDP needs after its assets:
+#:
+#:     contents-table { 0  <kuid> }
+#:     kuid-table     { }
+#:     obsolete-table { }
+#:     kind            "archive"
+#:     package-version 1
+#:     username        "unknown"
+_TRAILER = bytes(
+    (
+        0x21, 0x00, 0x00, 0x00, 0x0F, 0x63, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74,
+        0x73, 0x2D, 0x74, 0x61, 0x62, 0x6C, 0x65, 0x00, 0x00, 0x0C, 0x00, 0x00,
+        0x00, 0x02, 0x30, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x0D, 0x00, 0x00, 0x00, 0x0B, 0x6B, 0x75, 0x69, 0x64, 0x2D, 0x74,
+        0x61, 0x62, 0x6C, 0x65, 0x00, 0x00,
+        0x11, 0x00, 0x00, 0x00, 0x0F, 0x6F, 0x62, 0x73, 0x6F, 0x6C, 0x65, 0x74,
+        0x65, 0x2D, 0x74, 0x61, 0x62, 0x6C, 0x65, 0x00, 0x00, 0x0F, 0x00, 0x00,
+        0x00, 0x05, 0x6B, 0x69, 0x6E, 0x64, 0x00, 0x03, 0x61, 0x72, 0x63, 0x68,
+        0x69, 0x76, 0x65, 0x00, 0x16, 0x00, 0x00, 0x00, 0x10, 0x70, 0x61, 0x63,
+        0x6B, 0x61, 0x67, 0x65, 0x2D, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6F, 0x6E,
+        0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x09, 0x75,
+        0x73, 0x65, 0x72, 0x6E, 0x61, 0x6D, 0x65, 0x00, 0x03, 0x75, 0x6E, 0x6B,
+        0x6E, 0x6F, 0x77, 0x6E, 0x00,
+    )
+)
+
+#: where inside :data:`_TRAILER` the asset's own kuid is written: past the
+#: ``contents-table`` header (21 bytes) and its single sub-tag header (8)
+_TRAILER_KUID_OFFSET = 0x1D
+
+
+class ChumpError(ValueError):
+    """Raised for anything that is not a readable CDP file."""
+
+
+class SavePolicy(Enum):
+    """What to do when an extracted asset's file is already there."""
+
+    RENAME = "rename"
+    OVERWRITE = "overwrite"
+    SKIP = "skip"
+
+    @classmethod
+    def parse(cls, name: str) -> "SavePolicy":
+        """The policy a settings file names, defaulting to renaming."""
+        try:
+            return cls(str(name).strip().lower())
+        except ValueError:
+            return cls.RENAME
+
+
+class _Reader:
+    """A position-tracked window over the bytes of one CDP file."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.position = 0
+
+    def read(self, count: int, what: str = "data") -> bytes:
+        if count < 0 or self.position + count > len(self.data):
+            raise ChumpError(
+                f"the file ends at byte {len(self.data)}, where {what} was expected"
+            )
+        chunk = self.data[self.position:self.position + count]
+        self.position += count
+        return chunk
+
+    def read_u8(self, what: str = "a byte") -> int:
+        return self.read(1, what)[0]
+
+    def read_u32(self, what: str = "a length") -> int:
+        return struct.unpack("<I", self.read(4, what))[0]
+
+    def seek(self, offset: int) -> None:
+        if not 0 <= offset <= len(self.data):
+            raise ChumpError(f"cannot go to byte {offset}, past the end of the file")
+        self.position = offset
+
+
+@dataclass
+class _Tag:
+    """One tag's header: where it began, and what follows its type byte."""
+
+    name: str
+    tag_type: int
+    #: everything the length field counts: name, NUL, type byte and value
+    length: int
+    #: the byte the tag began at, its length field included
+    offset: int
+
+    @property
+    def end(self) -> int:
+        """The byte just past this tag, length field included."""
+        return self.offset + 4 + self.length
+
+    @property
+    def payload_size(self) -> int:
+        """Bytes after the type byte: the value, or a container's sub-tags.
+
+        Everything the length field counts except the name length byte, the
+        name and its NUL, and the type byte.
+        """
+        return self.length - 1 - (len(self.name.encode(_TEXT_ENCODING)) + 1) - 1
+
+
+def _read_header(reader: _Reader, source: Path) -> bytes:
+    """Check the signature and return the file's first twelve bytes.
+
+    Those twelve - signature, version and reserved words - are copied into
+    every asset written out, so an extracted asset keeps the version of the
+    pack it came from.
+    """
+    reader.seek(0)
+    magic = reader.read(4, "the file signature")
+    if magic != CHUMP_MAGIC:
+        raise ChumpError(f"{source} is not a CDP file (it starts with {magic!r})")
+    return magic + reader.read(8, "the version and reserved words")
+
+
+def _read_tag(reader: _Reader) -> _Tag:
+    """Read the next tag header, leaving the reader at its value."""
+    offset = reader.position
+    length = reader.read_u32("a tag length")
+    name_size = reader.read_u8("a tag name length")
+    if name_size == 0 or name_size + 2 > length:
+        raise ChumpError(f"the tag at byte {offset} says it is {length} bytes long")
+    name = reader.read(name_size - 1, "a tag name").decode(_TEXT_ENCODING, "replace")
+    reader.read_u8("the end of a tag name")  # NUL
+    tag_type = reader.read_u8("a tag type")
+    return _Tag(name, tag_type, length, offset)
+
+
+def read_assets(path: str | Path) -> list[Asset]:
+    """Every asset in a CDP file, in the order the file lists them.
+
+    :raises ChumpError: when the file cannot be read, is not a CDP file, or
+        its tags do not add up.
+    """
+    source = Path(path)
+    return read_assets_from(_read_file(source), source)
+
+
+def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
+    """The assets in a CDP file already held in memory.
+
+    ``source`` names the file the assets came from, for the listing and for a
+    message when the tags do not add up; the bytes are read whether or not it
+    is given.
+    """
+    origin = source or Path("(memory)")
+    reader = _Reader(data)
+    _read_header(reader, origin)
+    content_length = reader.read_u32("the content length")
+    end = min(reader.position + content_length, len(data))
+
+    assets: list[Asset] = []
+    while reader.position < end:
+        tag = _read_tag(reader)
+        if tag.name == "assets" and tag.tag_type == CONTAINER:
+            _read_asset_children(reader, tag.end, origin, assets)
+        reader.seek(tag.end)
+    return assets
+
+
+def _read_file(source: Path) -> bytes:
+    try:
+        return source.read_bytes()
+    except OSError as exc:
+        raise ChumpError(f"{source} could not be read: {exc}") from exc
+
+
+def _read_asset_children(reader: _Reader, end: int, source: Path, assets: list[Asset]) -> None:
+    """Read the children of the top-level ``assets`` container.
+
+    Each child is one asset's container, named after its kuid.  Its listing
+    tags are read; everything deeper in the asset is stepped over.
+    """
+    while reader.position < end:
+        tag = _read_tag(reader)
+        asset = Asset(source=source, container_name=tag.name)
+        asset.tag_offset = tag.offset
+        asset.tag_size = tag.end - tag.offset
+        _read_asset_tags(reader, tag.end, asset)
+        reader.seek(tag.end)
+        assets.append(asset)
+
+
+def _read_asset_tags(reader: _Reader, end: int, asset: Asset) -> None:
+    """Read the tags of one asset, keeping the few a listing shows."""
+    while reader.position < end:
+        tag = _read_tag(reader)
+        payload = tag.payload_size
+
+        if tag.tag_type == CONTAINER:
+            # an asset's own config is what is being listed: a mesh-table or a
+            # files container is stepped over whole
+            pass
+        elif tag.tag_type == INT32:
+            # a legacy asset writes its kuid as a bare int32, with the user
+            # part left out because in those it was always -1
+            if tag.name == "kuid":
+                asset.kuid.set_user_id(-1)
+                asset.kuid.set_content_id(struct.unpack("<i", reader.read(4, "a kuid"))[0])
+            elif tag.name == "trainz-build":
+                # some files write the build as an int rather than a float
+                asset.set_trainz_build(struct.unpack("<i", reader.read(4, "a build number"))[0])
+        elif tag.tag_type == FLOAT32:
+            if tag.name == "trainz-build":
+                # a build written with a comma instead of a point comes out as
+                # a run of floats; the first is the build
+                asset.set_trainz_build(struct.unpack("<f", reader.read(4, "a build number"))[0])
+        elif tag.tag_type == STRING:
+            text = ""
+            if payload >= 1:  # a tag with no room for a NUL is a tag with no string
+                text = reader.read(payload - 1, "a string").decode(_TEXT_ENCODING, "replace")
+                reader.read_u8("the end of a string")
+            _apply_text_tag(tag.name, text, asset)
+        elif tag.tag_type == KUID:
+            if tag.name == "kuid":
+                asset.kuid.set_kuid(reader.read(KUID_BYTES, "a kuid"))
+        elif tag.tag_type not in (BINARY, NULL):
+            raise ChumpError(
+                f"{asset.source}: tag {tag.name!r} at byte {tag.offset} has unknown type {tag.tag_type}"
+            )
+
+        reader.seek(tag.end)
+
+
+def _apply_text_tag(name: str, text: str, asset: Asset) -> None:
+    """Put one of the string tags a listing shows where it belongs."""
+    if name == "username":
+        asset.username = text
+    elif name == "kind":
+        asset.kind = text
+    elif name in ("category-region", "category-region-0"):
+        asset.category_region = text
+    elif name in ("category-era", "category-era-0"):
+        asset.category_era = text
+    elif name == "category-class":
+        asset.category_class = text
+    elif name == "description":
+        asset.description = text
+    elif name == "kuid":
+        # a legacy asset may write its kuid as text instead of as bytes
+        asset.kuid.set_kuid(text)
+    elif name == "asset-filename":
+        # an asset with no username of its own is known by its file name
+        if asset.username == "Untitled":
+            asset.username = text
+    elif name == "trainz-build":
+        asset.set_trainz_build(text)
+
+
+def extract_asset(
+    source: str | Path,
+    kuid: Kuid | str | None = None,
+    *,
+    asset: Asset | None = None,
+) -> bytes:
+    """One asset of a CDP file, on its own, ready to write to disk.
+
+    Pass the :class:`~cdpexplorer.asset.Asset` from :func:`read_assets` to
+    write that asset; pass a kuid instead and it is looked up in the file,
+    matching the asset's container name first, the way the game finds one.
+
+    :raises ChumpError: when the file cannot be read or holds no such asset.
+    """
+    source = Path(source)
+    if asset is None:
+        if kuid is None:
+            raise ChumpError("say which asset to extract, by kuid or with the asset itself")
+        wanted = kuid if isinstance(kuid, Kuid) else Kuid(kuid)
+        asset = _find_asset(source, wanted)
+        if asset is None:
+            raise ChumpError(f"asset {wanted.as_string()} is not in {source}")
+    else:
+        wanted = kuid if isinstance(kuid, Kuid) else (Kuid(kuid) if kuid else asset.kuid)
+
+    data = _read_file(source)
+    return _pack(source, data, asset, wanted)
+
+
+def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> list[tuple[Asset, bytes]]:
+    """Several assets of one CDP file, each packed as a file of its own.
+
+    The file is read once for all of them, which is what makes extracting a
+    whole pack bearable: the assets' bytes are cut out of the same buffer.
+    Pass ``assets`` from an earlier :func:`read_assets` to pick which ones; by
+    default it is every asset in the file.
+
+    :raises ChumpError: when the file cannot be read or an asset does not
+        belong to it.
+    """
+    source = Path(source)
+    data = _read_file(source)
+    if assets is None:
+        assets = read_assets_from(data, source)
+
+    reader = _Reader(data)
+    header = _read_header(reader, source)
+    packed: list[tuple[Asset, bytes]] = []
+    for asset in assets:
+        if asset.source != source:
+            raise ChumpError(f"{asset.source} is not {source}")
+        span = _asset_span(data, source, asset)
+        packed.append((asset, _pack_with_header(header, span, asset.kuid)))
+    return packed
+
+
+def _pack(source: Path, data: bytes, asset: Asset, wanted: Kuid) -> bytes:
+    """One asset of a file already read, wrapped as a CDP file of its own."""
+    reader = _Reader(data)
+    return _pack_with_header(_read_header(reader, source), _asset_span(data, source, asset), wanted)
+
+
+def _pack_with_header(header: bytes, span: bytes, wanted: Kuid) -> bytes:
+    """One asset's bytes, wrapped in a header and the closing tags a pack wants."""
+    total = HEADER_SIZE + _ASSETS_HEADER_SIZE + len(span) + len(_TRAILER)
+
+    out = bytearray(header)
+    # the content length counts everything after the length field itself
+    out += struct.pack("<I", total - HEADER_SIZE)
+    # the "assets" container the asset goes in, whose length counts its
+    # sub-tags but not its own length field: the closing tags are its
+    # siblings, not its children, which is how the game reads a pack back
+    out += struct.pack("<I", _ASSETS_HEADER_SIZE - 4 + len(span))
+    out += b"\x07assets\x00\x00"
+    out += span
+
+    trailer = bytearray(_TRAILER)
+    trailer[_TRAILER_KUID_OFFSET:_TRAILER_KUID_OFFSET + KUID_BYTES] = wanted.kuid_bytes
+    out += trailer
+    return bytes(out)
+
+
+def _asset_span(data: bytes, source: Path, asset: Asset) -> bytes:
+    """The bytes of one asset's container, out of the file it came from."""
+    span = data[asset.tag_offset:asset.tag_offset + asset.tag_size]
+    if len(span) != asset.tag_size:
+        raise ChumpError(f"{source}: {asset.kuid_text} is past the end of the file")
+    return span
+
+
+def _find_asset(source: Path, kuid: Kuid) -> Asset | None:
+    """The asset a kuid names, its container name matching first.
+
+    A container is named with the kuid written out in text, which is how the
+    game itself identifies an asset; the kuid tag inside the asset says the
+    same thing, but in a form that can differ in wording while being the same
+    bytes, so both are tried.
+    """
+    assets = read_assets(source)
+    for asset in assets:
+        if asset.container_name and Kuid(asset.container_name) == kuid:
+            return asset
+    for asset in assets:
+        if asset.kuid == kuid:
+            return asset
+    return None
+
+
+def write_asset(data: bytes, base_path: str | Path, policy: SavePolicy = SavePolicy.RENAME) -> Path | None:
+    """Write one extracted asset to ``<base_path>.cdp``, following ``policy``.
+
+    Returns the file that was written, or None when a ``SKIP`` policy left an
+    existing file alone.
+    """
+    base = Path(base_path)
+    target = base.with_suffix(".cdp")
+    if target.exists() and policy is not SavePolicy.OVERWRITE:
+        if policy is SavePolicy.SKIP:
+            return None
+        index = 1
+        while True:
+            target = base.parent / f"{base.name} ({index}).cdp"
+            if not target.exists():
+                break
+            index += 1
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return target

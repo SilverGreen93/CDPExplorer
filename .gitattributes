@@ -4,60 +4,54 @@
 * text=auto
 
 ###############################################################################
-# Set default behavior for command prompt diff.
-#
-# This is need for earlier builds of msysgit that does not have it on by
-# default for csharp files.
-# Note: This is only used by command line
+# The CDP files are binary containers, and the .csv and .txt files next to
+# them are the listings they are expected to produce: both must be stored byte
+# for byte, or the tests compare against files git has already rewritten.
 ###############################################################################
-#*.cs     diff=csharp
+*.cdp -text
+*.chump -text
+tests/test_files/** -text
 
 ###############################################################################
-# Set the merge driver for project and solution files
-#
-# Merging from the command prompt will add diff markers to the files if there
-# are conflicts (Merging from VS is not affected by the settings below, in VS
-# the diff markers are never inserted). Diff markers may cause the following 
-# file extensions to fail to load in VS. An alternative would be to treat
-# these files as binary and thus will always conflict and require user
-# intervention with every merge. To do so, just uncomment the entries below
+# Python sources
 ###############################################################################
-#*.sln       merge=binary
-#*.csproj    merge=binary
-#*.vbproj    merge=binary
-#*.vcxproj   merge=binary
-#*.vcproj    merge=binary
-#*.dbproj    merge=binary
-#*.fsproj    merge=binary
-#*.lsproj    merge=binary
-#*.wixproj   merge=binary
-#*.modelproj merge=binary
-#*.sqlproj   merge=binary
-#*.wwaproj   merge=binary
+*.py text eol=lf
 
 ###############################################################################
-# behavior for image files
-#
-# image files are treated as binary by default.
+# Batch / PowerShell scripts must keep CRLF to be runnable on Windows.
 ###############################################################################
-#*.jpg   binary
-#*.png   binary
-#*.gif   binary
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
 
 ###############################################################################
-# diff behavior for common document formats
-# 
-# Convert binary document formats to text before diffing them. This feature
-# is only available from the command line. Turn it on by uncommenting the 
-# entries below.
+# WiX sources and the installer build script keep CRLF for Windows tools.
 ###############################################################################
-#*.doc   diff=astextplain
-#*.DOC   diff=astextplain
-#*.docx  diff=astextplain
-#*.DOCX  diff=astextplain
-#*.dot   diff=astextplain
-#*.DOT   diff=astextplain
-#*.pdf   diff=astextplain
-#*.PDF   diff=astextplain
-#*.rtf   diff=astextplain
-#*.RTF   diff=astextplain
+*.wxs  text eol=crlf
+*.wxi  text eol=crlf
+
+###############################################################################
+# Document files.
+###############################################################################
+*.rtf	 diff=astextplain
+*.RTF	 diff=astextplain
+*.pdf   diff=astextplain
+*.PDF   diff=astextplain
+*.docx  diff=astextplain
+*.DOCX	diff=astextplain
+*.dotx  diff=astextplain
+*.DOTX	diff=astextplain
+*.doc   diff=astextplain
+*.DOC   diff=astextplain
+*.dot   diff=astextplain
+*.DOT   diff=astextplain
+*.ppt   diff=astextplain
+*.PPT   diff=astextplain
+*.pptx	diff=astextplain
+*.PPTX	diff=astextplain
+*.xls   diff=astextplain
+*.XLS   diff=astextplain
+*.xlsx	diff=astextplain
+*.XLSX	diff=astextplain
+*.xlsm	diff=astextplain
+*.XLSM	diff=astextplain

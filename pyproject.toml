@@ -1,0 +1,24 @@
+[project]
+name = "cdpexplorer"
+version = "5.0"
+description = "Browse, search and extract the assets in Trainz .cdp files"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PyQt6>=6.5"]
+test = ["pytest>=7"]
+build = ["pyinstaller>=6", "pillow>=10"]  # pillow: PyInstaller converts .ico -> .icns on macOS
+
+[project.scripts]
+cdpexplorer-gui = "cdpexplorer.gui:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

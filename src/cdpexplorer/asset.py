@@ -1,0 +1,114 @@
+"""One asset of a CDP file: what the listing shows and what gets extracted.
+
+An asset is read out of the ``assets`` container of a CDP file, where each
+asset gets a sub-container named after its kuid holding a copy of that
+asset's config.txt.  Only the handful of tags a listing needs are kept;
+everything else (meshes, textures, the rest of the config) stays in the file,
+and :attr:`tag_offset` and :attr:`tag_size` point back at it so an asset can
+be written out again without reading the file twice.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .kuid import Kuid
+
+__all__ = [
+    "Asset",
+    "COLUMNS",
+    "DEFAULT_TRAINS_BUILD",
+    "COL_KUID",
+    "COL_USERNAME",
+    "COL_KIND",
+    "COL_CLASS",
+    "COL_BUILD",
+    "COL_REGION",
+    "COL_ERA",
+    "COL_DESCRIPTION",
+    "COL_FILENAME",
+]
+
+#: what Trainz assumes for an asset that never says which build it was made for
+DEFAULT_TRAINS_BUILD = 1.3
+
+
+@dataclass
+class Asset:
+    """The tags a CDP listing shows for one asset.
+
+    The defaults are the values Trainz itself uses when a tag is missing, so
+    a listing says something sensible for a bare or ``secret`` asset: no
+    username of its own means the asset's ``asset-filename`` is used instead,
+    and failing that it is called ``Untitled``.
+    """
+
+    kuid: Kuid = field(default_factory=Kuid)
+    username: str = "Untitled"
+    kind: str = ""
+    category_class: str = ""
+    trainz_build: float = DEFAULT_TRAINS_BUILD
+    category_region: str = ""
+    category_era: str = ""
+    description: str = ""
+    #: the CDP this asset was read out of
+    source: Path = Path()
+    #: where the asset's container starts in that file, and how long it is,
+    #: length field included: what to copy to write the asset out again
+    tag_offset: int = 0
+    tag_size: int = 0
+    #: the name of the asset's container, which the file spells as a kuid;
+    #: what the game matches a search against
+    container_name: str = ""
+
+    def set_trainz_build(self, build: float | str) -> None:
+        """Record which Trainz build the asset was made for.
+
+        The tag is usually a float, but some files write it as an int and a
+        few write it as text, so all three arrive here.
+        """
+        if isinstance(build, str):
+            self.trainz_build = _build_number(build)
+        else:
+            self.trainz_build = float(build)
+
+    @property
+    def trainz_build_text(self) -> str:
+        """The build with one decimal, the way the listing and file names show it."""
+        return f"{self.trainz_build:.1f}"
+
+    @property
+    def kuid_text(self) -> str:
+        """The kuid as the listing shows it: ``<kuid:...>`` or ``<kuid2:...>``."""
+        return self.kuid.as_string()
+
+    def row(self) -> list[str]:
+        """The asset as one listing row, in column order."""
+        return [
+            self.kuid_text,
+            self.username,
+            self.kind,
+            self.category_class,
+            self.trainz_build_text,
+            self.category_region,
+            self.category_era,
+            self.description,
+            str(self.source),
+        ]
+
+
+#: the columns a listing has, in order
+COLUMNS = ("KUID", "Username", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename")
+
+#: the columns a row is read back by, named as the old tool named them
+COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION, COL_ERA, COL_DESCRIPTION, COL_FILENAME = range(len(COLUMNS))
+
+_BUILD_NUMBER_START = re.compile(r"[+-]?\d*\.?\d+")
+
+
+def _build_number(text: str) -> float:
+    """The leading number in a ``trainz-build`` tag, or 0 when there is none."""
+    match = _BUILD_NUMBER_START.search(text.strip())
+    return float(match.group()) if match else 0.0
