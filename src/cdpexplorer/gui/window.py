@@ -44,13 +44,21 @@ from .tree import FileTree, TreeFilterBar
 
 __all__ = ["CdpWindow"]
 
-#: what the file dialogs offer: a CDP pack first, a loose chump second
-_FILE_FILTER = (
-    "Trainz CDP files (*.cdp);;Chump files (*.chump);;All files (*)"
-)
-
-#: extensions accepted when something is dropped on the window
+#: the extensions the window reads: what a drop must be, and what the open
+#: dialog's "all supported" entry offers
 _OPEN_SUFFIXES = (".cdp", ".chump")
+
+#: what the file dialog offers.  Both kinds at once comes first, because that
+#: is what the eyes want when the question is "which pack is in this folder";
+#: the two kinds on their own follow for a folder full of one or the other.
+#: Inside one entry Qt wants the patterns space separated - the semicolons are
+#: what split the entries apart, doubled so they are not read as a pattern.
+_FILE_FILTER = (
+    "All supported files (" + " ".join(f"*{suffix}" for suffix in _OPEN_SUFFIXES) + ")"
+    ";;Trainz CDP files (*.cdp)"
+    ";;Chump files (*.chump)"
+    ";;All files (*)"
+)
 
 
 class CdpWindow(QMainWindow):
@@ -121,7 +129,7 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
-        self._add(file_menu, "&Add CDP...", QKeySequence.StandardKey.Open, self.add_files)
+        self._add(file_menu, "&Open file...", QKeySequence.StandardKey.Open, self.add_files)
         self._add(file_menu, "Export as &CSV...", "Ctrl+E", self.export_csv)
         file_menu.addSeparator()
         self._add(file_menu, "&Close all", "Ctrl+W", self.close_all)
@@ -186,9 +194,9 @@ class CdpWindow(QMainWindow):
     # reading files
     # ------------------------------------------------------------------
     def add_files(self) -> None:
-        """Ask for CDP files and list their assets below the ones on screen."""
+        """Ask for packs and list their assets below the ones on screen."""
         names, _ = QFileDialog.getOpenFileNames(
-            self, "Add CDP files", self._last_folder(), _FILE_FILTER
+            self, "Open file", self._last_folder(), _FILE_FILTER
         )
         if names:
             self.open_paths(names)
@@ -375,9 +383,9 @@ class CdpWindow(QMainWindow):
         self.table.set_file_filter(source)
         self.show_count()
         if source:
-            self.status_message(f"Only the assets from {Path(source).name}.")
+            self.status_message(f"Showing only the assets from {Path(source).name}.")
         else:
-            self.status_message("Every opened file.")
+            self.status_message("Showing all opened files.")
 
     def status_message(self, text: str) -> None:
         self.lbl_status.setText(text)

@@ -126,10 +126,12 @@ Add packs as many times as you like - the listing grows, and the tree down the
 left says which pack each row came from. Nothing is written to disk unless a
 menu item asks for it.
 
-- **File**: Add CDP... (Ctrl+O), Export as CSV... (Ctrl+E), Close all (Ctrl+W),
-  Exit. A `.cdp` or `.chump` dropped anywhere on the window is the same as
-  Add CDP..., and a pack named on the command line is read before the window
-  even appears, which is what "Open with CDP Explorer" does.
+- **File**: Open file... (Ctrl+O), Export as CSV... (Ctrl+E), Close all (Ctrl+W),
+  Exit. The open dialog leads with *All supported files (`*.cdp *.chump`)* and
+  then offers the two kinds apart. A `.cdp` or `.chump` dropped anywhere on the
+  window is the same as Open file..., and a pack named on the command line is
+  read before the window even appears, which is what "Open with CDP Explorer"
+  does.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
   asset; Settings... (Ctrl+,).
@@ -203,7 +205,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         299 tests
+tests/                         301 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

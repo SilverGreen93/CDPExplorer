@@ -41,6 +41,7 @@ from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
 from cdpexplorer.asset import COLUMNS, COL_ERA, GRID_COLUMNS  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
+from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 
 SAMPLES = Path(__file__).parent / "test_files"
@@ -94,25 +95,26 @@ class _Picks:
 
     def __init__(self) -> None:
         self.choose: list[str] = []
-        #: one entry per question: which dialog, what it was titled, and what
-        #: it was offering to start from
-        self.asked: list[tuple[str, str, str]] = []
+        #: one entry per question: which dialog, what it was titled, what it
+        #: was offering to start from, and what kinds it was offering to show
+        self.asked: list[tuple[str, str, str, str]] = []
 
     def _answer(self) -> str:
         return self.choose.pop(0) if self.choose else ""
 
     def ask_many(self, parent, title, start, filters="", *args, **kwargs):
         """The list of files asked for, as the dialog would return them."""
-        self.asked.append(("many", title, str(start)))
+        self.asked.append(("many", title, str(start), filters))
         chosen = self._answer()
         return ([chosen] if chosen else []), ""
 
     def ask_name(self, parent, title, start, filters="", *args, **kwargs):
-        self.asked.append(("save", title, str(start)))
+        self.asked.append(("save", title, str(start), filters))
         return self._answer(), ""
 
     def ask_folder(self, parent, title, start="", *args, **kwargs):
-        self.asked.append(("folder", title, str(start)))
+        # the folder dialog shows no kinds at all, so it gets an empty one
+        self.asked.append(("folder", title, str(start), ""))
         return self._answer()
 
 
@@ -182,7 +184,7 @@ def test_the_menus_hold_the_commands_the_old_program_had(window):
         for action in menu.menu().actions()
     }
     for command in [
-        "Add CDP...",
+        "Open file...",
         "Export as CSV...",
         "Close all",
         "Copy KUID list",
@@ -258,12 +260,36 @@ def test_a_pack_that_is_not_there_is_reported_and_the_window_still_opens(qapp, s
     win.close()
 
 
-def test_the_add_dialog_offers_cdp_files_first(window, picks):
+def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
     picks.choose = [str(SAMPLES / "5st.cdp")]
     window.add_files()
 
     assert window.table.rowCount() == 5
     assert picks.asked[0][0] == "many"
+
+
+def test_the_open_dialog_offers_both_kinds_at_once_first(window, picks):
+    """One entry for anything the window reads, then each kind on its own."""
+    picks.choose = [str(SAMPLES / "5st.cdp")]
+    window.add_files()
+
+    entries = picks.asked[0][3].split(";;")
+    label, _, patterns = entries[0].partition(" (")
+    assert (label, patterns.rstrip(")")) == ("All supported files", "*.cdp *.chump")
+    assert entries[1] == "Trainz CDP files (*.cdp)"
+    assert entries[2] == "Chump files (*.chump)"
+    assert entries[-1] == "All files (*)"
+
+
+def test_the_open_dialog_offers_exactly_what_a_drop_accepts(window, picks):
+    """The dialog and the drop cannot drift apart: one list says both."""
+    picks.choose = [""]
+    window.add_files()
+
+    first = picks.asked[0][3].split(";;")[0]
+    for suffix in _OPEN_SUFFIXES:
+        assert f"*{suffix}" in first, suffix
+    assert len(_OPEN_SUFFIXES) == len(first.split(" (")[1].rstrip(")").split())
 
 
 def test_nothing_chosen_in_the_add_dialog_changes_nothing(window, picks):
@@ -652,9 +678,9 @@ def test_picking_the_root_shows_every_opened_file_again(two_packs):
 
 def test_picking_a_file_says_so_in_the_status_line(two_packs):
     picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
-    assert two_packs.lbl_status.text() == "Only the assets from kuid 393457 13.cdp."
+    assert two_packs.lbl_status.text() == "Showing only the assets from kuid 393457 13.cdp."
     picked(two_packs, two_packs.file_tree.topLevelItem(0))
-    assert two_packs.lbl_status.text() == "Every opened file."
+    assert two_packs.lbl_status.text() == "Showing all opened files."
 
 
 def test_a_picked_file_and_a_written_filter_narrow_the_listing_together(two_packs):
@@ -754,7 +780,7 @@ def test_the_export_dialog_starts_in_the_folder_of_the_file_that_was_opened(
     picks.choose = [str(target)]
     five_st.export_csv()
 
-    which, title, started_at = picks.asked[0]
+    which, title, started_at, _ = picks.asked[0]
     assert (which, title) == ("save", "Export as CSV")
     assert Path(started_at).parent == SAMPLES
     assert started_at.endswith("assets.csv")
