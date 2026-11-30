@@ -212,8 +212,8 @@ class CdpWindow(QMainWindow):
         """
         self._one_items = [
             self._asset_action("Copy &KUID", "Ctrl+C", self.copy_kuid),
-            self._asset_action("Copy &Asset", None, self._copy_line),
-            self._asset_action("Copy Asset &details", "Ctrl+I", self._copy_rows),
+            self._asset_action("Copy &Asset", "Ctrl+I", self._copy_line),
+            self._asset_action("Copy Asset &details", None, self._copy_rows),
             None,
             self._asset_action("E&xtract as individual CDP...", "Ctrl+X", self._extract_these),
         ]

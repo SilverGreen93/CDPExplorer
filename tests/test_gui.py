@@ -1525,8 +1525,8 @@ def test_the_shortcuts_are_written_on_the_items_that_take_them(five_st, qapp):
 
     assert written_shortcuts(five_st) == {
         "Copy KUID": "Ctrl+C",
-        "Copy Asset": "",
-        "Copy Asset details": "Ctrl+I",
+        "Copy Asset": "Ctrl+I",
+        "Copy Asset details": "",
         "Extract as individual CDP...": "Ctrl+X",
     }
 
