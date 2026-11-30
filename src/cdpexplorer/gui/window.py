@@ -334,7 +334,6 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     def status_message(self, text: str) -> None:
         self.lbl_status.setText(text)
-        self.statusBar().showMessage(text, 8000)
 
     def show_count(self) -> None:
         shown = sum(1 for row in range(self.table.rowCount()) if not self.table.isRowHidden(row))
