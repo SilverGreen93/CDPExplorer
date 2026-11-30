@@ -431,11 +431,11 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _export_kuids(self, assets: list[Asset]) -> None:
         """Ask for a .txt file and write every kuid into it, one after another."""
-        self._export("Export KUID list", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets))
+        self._export("Export KUID list...", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets))
 
     def _export_names(self, assets: list[Asset]) -> None:
         """Ask for a .txt file and write one line per asset into it."""
-        self._export("Export Asset list", "assets.txt", _TXT_FILTER, export.asset_list_text(assets))
+        self._export("Export Asset list...", "assets.txt", _TXT_FILTER, export.asset_list_text(assets))
 
     def _export_rows(self, assets: list[Asset]) -> None:
         """Ask for a .csv file and write the rows with a header row above them.
@@ -560,9 +560,9 @@ class CdpWindow(QMainWindow):
                 "Copy Asset details", lambda: self._copy(_rows_of(assets), "asset details")
             )
             menu.addSeparator()
-            menu.addAction("Export KUID list", lambda: self._export_kuids(assets))
-            menu.addAction("Export Asset list", lambda: self._export_names(assets))
-            menu.addAction("Export Asset details", lambda: self._export_rows(assets))
+            menu.addAction("Export KUID list...", lambda: self._export_kuids(assets))
+            menu.addAction("Export Asset list...", lambda: self._export_names(assets))
+            menu.addAction("Export Asset details...", lambda: self._export_rows(assets))
             menu.addAction("Extract as individual CDPs...", lambda: self._extract(assets))
         menu.exec(at)
         # the menu is only wanted while it is on screen

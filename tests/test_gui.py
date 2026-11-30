@@ -1174,9 +1174,9 @@ MANY = [
     "Copy KUID list",
     "Copy Asset list",
     "Copy Asset details",
-    "Export KUID list",
-    "Export Asset list",
-    "Export Asset details",
+    "Export KUID list...",
+    "Export Asset list...",
+    "Export Asset details...",
     "Extract as individual CDPs...",
 ]
 
@@ -1279,7 +1279,7 @@ def test_the_menu_saves_a_kuid_list_to_a_txt_file(five_st, monkeypatch, picks, t
     target = tmp_path / "kuids.txt"
     picks.choose = [str(target)]
     items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
-    press(items, "Export KUID list")
+    press(items, "Export KUID list...")
 
     assert target.read_text(encoding="utf-8") == "<kuid:303030:10091>,<kuid:5699:3200131>"
     assert "Wrote" in five_st.lbl_status.text()
@@ -1291,7 +1291,7 @@ def test_the_menu_saves_an_asset_list_to_a_txt_file(five_st, monkeypatch, picks,
     target = tmp_path / "assets.txt"
     picks.choose = [str(target)]
     items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
-    press(items, "Export Asset list")
+    press(items, "Export Asset list...")
 
     assert target.read_text(encoding="utf-8").splitlines() == [
         "<kuid:303030:10091> Al_trava_1",
@@ -1305,7 +1305,7 @@ def test_the_menu_saves_the_details_with_a_header(five_st, monkeypatch, picks, t
     target = tmp_path / "details.csv"
     picks.choose = [str(target)]
     items = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
-    press(items, "Export Asset details")
+    press(items, "Export Asset details...")
 
     lines = target.read_text(encoding="utf-8").splitlines()
     assert lines[0] == ",".join(GRID_COLUMNS)
@@ -1410,7 +1410,7 @@ def test_the_listing_dialogs_are_not_on_the_asset_menu(five_st):
     """They ask about a run of rows, which only a right click can point at."""
     on_screen(five_st, QApplication.instance())
     labels = [action.text() for menu in five_st.menuBar().findChildren(QMenu) for action in menu.actions()]
-    for missing in ("Export KUID list", "Export Asset list", "Export Asset details", "Copy Asset"):
+    for missing in ("Export KUID list...", "Export Asset list...", "Export Asset details...", "Copy Asset"):
         assert missing not in labels
 
 
