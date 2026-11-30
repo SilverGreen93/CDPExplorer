@@ -37,10 +37,13 @@ SETTINGS_NAME = "settings.json"
 PART_NONE = "(none)"
 PART_CHOICES = ("KUID", "build", "username", PART_NONE)
 
+#: the name pattern used when nothing else is asked for: the kuid on its own
+DEFAULT_PATTERN = "$kuid"
+
 _DEFAULTS = {
-    # the three parts of an exported asset's file name, in order
-    "file_name_parts": ["KUID", PART_NONE, PART_NONE],
-    # write those parts with underscores instead of spaces
+    # the pattern an extracted asset's file is named by
+    "file_name_pattern": DEFAULT_PATTERN,
+    # write the name with underscores instead of spaces
     "file_use_underscores": False,
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
@@ -104,19 +107,19 @@ class Settings:
         self._save()
 
     @property
-    def file_name_parts(self) -> list[str]:
-        """The three parts of an exported asset's name, always three of them."""
-        parts = self.get("file_name_parts", as_=list) or []
-        parts = [part for part in parts if part in PART_CHOICES]
-        parts = (parts + [PART_NONE, PART_NONE, PART_NONE])[:3]
-        # a name of nothing at all is not a name; the kuid always says something
-        if all(part == PART_NONE for part in parts):
-            parts[0] = "KUID"
-        return parts
+    def file_name_pattern(self) -> str:
+        """The pattern an exported asset's name is built from.
 
-    @file_name_parts.setter
-    def file_name_parts(self, parts: list[str]) -> None:
-        self.set("file_name_parts", list(parts)[:3])
+        Text with placeholders - ``$kuid``, ``$username``, ``$build`` - written
+        into it; blank counts as the default, since a name of nothing at all
+        is not a name.
+        """
+        pattern = self.get("file_name_pattern", as_=str)
+        return pattern.strip() if pattern.strip() else DEFAULT_PATTERN
+
+    @file_name_pattern.setter
+    def file_name_pattern(self, pattern: str) -> None:
+        self.set("file_name_pattern", (pattern or "").strip() or DEFAULT_PATTERN)
 
     @property
     def use_underscores(self) -> bool:

@@ -530,10 +530,10 @@ def test_the_progress_bar_follows_along(five_st, picks, qapp, tmp_path):
     assert five_st.progress.value() == 5
 
 
-def test_the_name_parts_the_settings_ask_for_are_the_ones_written(
+def test_the_name_pattern_the_settings_ask_for_is_the_one_written(
     five_st, picks, qapp, tmp_path
 ):
-    five_st.settings.file_name_parts = ["username", "KUID", kept.PART_NONE]
+    five_st.settings.file_name_pattern = "$username $kuid"
     picks.choose = [str(tmp_path)]
     five_st.extract_all()
     wait_for_extraction(five_st, qapp)
@@ -615,8 +615,8 @@ def test_the_settings_dialog_shows_what_a_name_would_look_like(qapp):
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
     assert "<b>kuid 474195 10010.cdp</b>" in dialog.preview.text()
 
-    dialog.part_boxes[1].setCurrentText("username")
-    assert "Class 55 090 Deltic" in dialog.preview.text()
+    dialog.pattern.setText("$kuid_$username")
+    assert "<b>kuid 474195 10010_Class 55 090 Deltic.cdp</b>" in dialog.preview.text()
 
     dialog.underscores.setChecked(True)
     assert "<b>kuid_474195_10010_Class_55_090_Deltic.cdp</b>" in dialog.preview.text()
@@ -631,24 +631,30 @@ def test_the_settings_dialog_writes_nothing_until_OK_is_pressed(qapp):
 
 def test_the_settings_dialog_writes_what_is_on_screen_when_OK_is_pressed(qapp):
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    dialog.pattern.setText("$username_$build")
     dialog.underscores.setChecked(True)
     dialog.policy.setCurrentIndex(dialog.policy.findData("skip"))
     the_ok_button(dialog).click()
 
     assert json.loads(kept.settings_file().read_text(encoding="utf-8")) == {
-        "file_name_parts": ["KUID", "(none)", "(none)"],
+        "file_name_pattern": "$username_$build",
         "file_use_underscores": True,
         "file_use_kuid2": False,
         "file_save_policy": "skip",
     }
 
 
-def test_three_blanks_in_the_settings_dialog_still_name_something(qapp):
+def test_a_blank_pattern_in_the_settings_dialog_still_names_something(qapp):
     """A name of nothing at all would put an asset in a file called ".cdp"."""
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
-    for box in dialog.part_boxes:
-        box.setCurrentText("(none)")
-    assert dialog._chosen_parts()[0] != "(none)"
+    dialog.pattern.setText("")
+    assert dialog._chosen_pattern() == "$kuid"
+
+
+def test_the_settings_dialog_lists_the_placeholders_it_understands(qapp):
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    for placeholder in ("$kuid", "$username", "$build"):
+        assert placeholder in dialog.placeholders.text()
 
 
 def test_the_window_remembers_the_size_it_was_closed_at(qapp):

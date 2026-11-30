@@ -140,11 +140,64 @@ def test_the_underscores_apply_to_the_whole_name_not_just_the_joins():
 
 
 # ---------------------------------------------------------------------------
+# a pattern: text with $kuid, $username and $build written into it
+# ---------------------------------------------------------------------------
+def test_a_pattern_fills_its_placeholders_and_keeps_the_rest():
+    assert name_of(an_asset(), NameStyle(pattern="$kuid")) == "kuid 393457 13"
+    assert (
+        name_of(an_asset(), NameStyle(pattern="$kuid_$username"))
+        == "kuid 393457 13_wozek lxd2 268"
+    )
+    assert name_of(an_asset(), NameStyle(pattern="$build - $username")) == "1.5 - wozek lxd2 268"
+
+
+def test_a_placeholder_written_in_the_wrong_case_is_ordinary_text():
+    """Only the spelled-out words mean anything; the rest stands as typed."""
+    assert name_of(an_asset(), NameStyle(pattern="$KUID $kuid")) == "$KUID kuid 393457 13"
+    assert name_of(an_asset(), NameStyle(pattern="kuid")) == "kuid"
+    assert name_of(an_asset(), NameStyle(pattern="cost $50")) == "cost $50"
+
+
+def test_the_kuid2_choice_is_what_kuid_means_in_a_pattern():
+    plain = NameStyle(pattern="$kuid")
+    kuid2 = NameStyle(pattern="$kuid", use_kuid2=True)
+    assert name_of(an_asset(), plain) == "kuid 393457 13"
+    assert name_of(an_asset(), kuid2) == "kuid2 393457 13 0"
+
+
+def test_a_pattern_of_text_only_names_every_asset_the_same():
+    """Not our problem: the collision policy is what tells two assets apart."""
+    assert name_of(an_asset(), NameStyle(pattern="every asset")) == "every asset"
+
+
+def test_a_pattern_whose_placeholders_come_to_nothing_falls_back_to_the_kuid():
+    asset = an_asset(username="")
+    assert name_of(asset, NameStyle(pattern="$username")) == "kuid2 393457 13 0"
+
+
+def test_a_pattern_taking_the_underscores_tick():
+    style = NameStyle(pattern="$username ($kuid)", use_underscores=True)
+    assert name_of(an_asset(username="two words"), style) == "two_words_(kuid_393457_13)"
+
+
+def test_a_pattern_writes_nothing_a_file_system_would_refuse():
+    asset = an_asset(username='what/about "this"?')
+    name = name_of(asset, NameStyle(pattern="[$username] $kuid"))
+    for refused in '<>:"/\\|?*':
+        assert refused not in name
+    assert "kuid 393457 13" in name
+
+
+def test_a_pattern_of_spaces_at_all_names_by_the_kuid():
+    assert name_of(an_asset(), NameStyle(pattern="   ")) == "kuid 393457 13"
+
+
+# ---------------------------------------------------------------------------
 # the settings, which the window edits, say the same thing
 # ---------------------------------------------------------------------------
 def test_a_name_style_reads_the_settings(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    settings.file_name_parts = ["build", "KUID", PART_NONE]
+    settings.file_name_pattern = "$build $kuid"
     settings.use_underscores = True
     settings.use_kuid2 = True
 
@@ -155,7 +208,7 @@ def test_a_name_style_reads_the_settings(tmp_path):
 def test_the_settings_and_a_switch_written_out_by_hand_agree(tmp_path):
     """The GUI and the command line name the same asset the same way."""
     settings = Settings(tmp_path / "settings.json")
-    settings.file_name_parts = ["username", "KUID", PART_NONE]
+    settings.file_name_pattern = "$username $kuid"
 
     from_the_window = name_of(an_asset(), NameStyle.from_settings(settings))
     from_the_command_line = name_of(an_asset(), NameStyle(["username", "KUID"]))

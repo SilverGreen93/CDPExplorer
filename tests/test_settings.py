@@ -16,7 +16,7 @@ import json
 import pytest
 
 from cdpexplorer.paths import APP_NAME, config_dir
-from cdpexplorer.settings import PART_NONE, Settings, settings_file
+from cdpexplorer.settings import DEFAULT_PATTERN, Settings, settings_file
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def test_no_file_yet_is_an_empty_set_of_settings_with_no_complaint(where):
 
 def test_every_known_setting_has_a_default(where):
     settings = Settings(where)
-    assert settings.file_name_parts == ["KUID", PART_NONE, PART_NONE]
+    assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
     assert settings.save_policy == "rename"
@@ -107,13 +107,13 @@ def test_a_folder_that_is_not_there_is_made_on_the_way(where):
 
 def test_the_file_is_read_as_json_by_a_person(where):
     settings = Settings(where)
-    settings.file_name_parts = ["username", "KUID", PART_NONE]
+    settings.file_name_pattern = "$username ($kuid)"
     settings.use_kuid2 = True
     written = json.loads(where.read_text(encoding="utf-8"))
-    assert written["file_name_parts"] == ["username", "KUID", "(none)"]
+    assert written["file_name_pattern"] == "$username ($kuid)"
     assert written["file_use_kuid2"] is True
     assert set(written) <= {
-        "file_name_parts",
+        "file_name_pattern",
         "file_use_underscores",
         "file_use_kuid2",
         "file_save_policy",
@@ -166,33 +166,27 @@ def test_the_caller_always_gets_an_answer(where):
 
 
 # ---------------------------------------------------------------------------
-# the name parts, which the window's dialog fills in
+# the name pattern, which the window's dialog fills in
 # ---------------------------------------------------------------------------
-def test_there_are_always_three_name_parts(where):
+def test_a_pattern_round_trips(where):
     settings = Settings(where)
-    settings.file_name_parts = ["KUID"]
-    assert settings.file_name_parts == ["KUID", PART_NONE, PART_NONE]
-
-    settings.file_name_parts = ["KUID", "build", "username", "KUID"]
-    assert settings.file_name_parts == ["KUID", "build", "username"]
+    settings.file_name_pattern = "$kuid_$username"
+    assert settings.file_name_pattern == "$kuid_$username"
+    assert json.loads(where.read_text(encoding="utf-8"))["file_name_pattern"] == "$kuid_$username"
 
 
-def test_a_part_that_is_not_one_of_the_choices_is_dropped(where):
+def test_a_pattern_of_nothing_at_all_is_not_a_name(where):
+    """A blank pattern would put an asset's file in one called ".cdp"."""
     settings = Settings(where)
-    settings.file_name_parts = ["colour", "KUID", "username"]
-    assert settings.file_name_parts == ["KUID", "username", PART_NONE]
-
-
-def test_three_blanks_are_not_a_name(where):
-    """An asset has to be called something, so the kuid comes back."""
-    settings = Settings(where)
-    settings.file_name_parts = [PART_NONE, PART_NONE, PART_NONE]
-    assert settings.file_name_parts[0] == "KUID"
+    settings.file_name_pattern = ""
+    assert settings.file_name_pattern == DEFAULT_PATTERN
+    settings.file_name_pattern = "   "
+    assert settings.file_name_pattern == DEFAULT_PATTERN
 
 
 def test_a_settings_file_full_of_nonsense_still_names_by_the_kuid(where):
-    where.write_text(json.dumps({"file_name_parts": ["colour", 4, None]}), encoding="utf-8")
-    assert Settings(where).file_name_parts == ["KUID", PART_NONE, PART_NONE]
+    where.write_text(json.dumps({"file_name_pattern": 4}), encoding="utf-8")
+    assert Settings(where).file_name_pattern == DEFAULT_PATTERN
 
 
 @pytest.mark.parametrize("spelled", ["rename", "overwrite", "skip"])

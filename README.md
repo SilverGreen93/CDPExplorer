@@ -150,10 +150,13 @@ item asks for it.
 - The status line says what was read and what could not be; the corner shows
   how many rows are on screen out of how many were read; the bar between them
   runs while a big pack is being extracted.
-- Settings... is the three parts of an extracted asset's name, the two ticks
-  (`--underscores`, `--kuid2`) and the collision choice - and a line showing
-  what a real asset would be called under the settings on screen. That preview
-  is the point of the box.
+- Settings... names an extracted asset by a pattern you type: text with
+  `$kuid`, `$username` and `$build` written into it, so `$kuid_$username`
+  gives `kuid 303030 10091_Al_trava_1.cdp` - everything else in the pattern
+  is written as it stands, and `.cdp` is always the extension added at the
+  end. The example name right under the box shows what the pattern makes as
+  you type. The two ticks (`--underscores`, `--kuid2`) and the collision
+  choice sit under it.
 - The window comes back the size it was closed at.
 
 The settings are stored in:
@@ -184,7 +187,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         259 tests
+tests/                         270 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
