@@ -32,7 +32,7 @@ from ..filenames import NameStyle
 from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
 from .extract import ExtractWorker
-from .find_dialog import FindDialog
+from .find import FindPanel
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
@@ -65,8 +65,12 @@ class CdpWindow(QMainWindow):
         self.setCentralWidget(self.table)
         self.table.doubleClicked.connect(lambda _: self.extract_selected())
 
-        self.find_dialog = FindDialog(self)
-        self.find_dialog.find_next.connect(self._find_in_table)
+        # the search panel shares the window rather than the listing: it is
+        # docked underneath the table, so the rows stay exactly where they are,
+        # and it is out of sight until asked for
+        self.find_panel = FindPanel(self.table)
+        self.find_panel.reported.connect(self.status_message)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.find_panel)
 
         self.worker: ExtractWorker | None = None
         self._build_menus()
@@ -96,8 +100,9 @@ class CdpWindow(QMainWindow):
         self._add(edit_menu, "Copy &KUID list", "Ctrl+K", self.copy_kuid_list)
         self._add(edit_menu, "Copy asset &list", "Ctrl+L", self.copy_asset_list)
         edit_menu.addSeparator()
-        self._add(edit_menu, "&Find...", QKeySequence.StandardKey.Find, self.open_find)
-        self._add(edit_menu, "Find &next", QKeySequence.StandardKey.FindNext, self.find_next)
+        # the menu only brings the panel up; repeating a search is the panel's
+        # own F3/Shift+F3, which answer only while it is on screen
+        self._add(edit_menu, "&Find...", QKeySequence.StandardKey.Find, self.find_panel.open)
         edit_menu.addSeparator()
         self._add(edit_menu, "Setting&s...", "Ctrl+,", self.open_settings)
 
@@ -292,39 +297,6 @@ class CdpWindow(QMainWindow):
             QMessageBox.warning(self, DISPLAY_NAME, f"Some assets could not be written:\n{detail}{more}")
 
     # ------------------------------------------------------------------
-    # finding
-    # ------------------------------------------------------------------
-    def open_find(self) -> None:
-        """Open the search box, starting from the selected row's text."""
-        asset = self.table.current_asset()
-        self.find_dialog.start(asset.kuid_text if asset else "")
-
-    def find_next(self) -> None:
-        """Search again for whatever the search box holds."""
-        text = self.find_dialog.edit.text()
-        if not text:
-            self.open_find()
-            return
-        self._find_in_table(text, self.find_dialog.match_case.isChecked())
-
-    def _find_in_table(self, text: str, case_sensitive: bool) -> None:
-        """Select the next row holding ``text``, after the one already selected."""
-        if not text:
-            self.table.set_filter("")
-            self.show_count()
-            return
-        after = self.table.currentRow()
-        row = self.table.find_row(text, case_sensitive=case_sensitive, after=after)
-        if row < 0:
-            self.status_message(f"No asset matches {text!r}.")
-            return
-        self.table.setRowHidden(row, False)
-        self.table.selectRow(row)
-        self.table.scrollToItem(self.table.item(row, 0))
-        asset = self.table.asset_at(row)
-        self.status_message(f"Found {asset.kuid_text if asset else text}.")
-
-    # ------------------------------------------------------------------
     # settings and about
     # ------------------------------------------------------------------
     def open_settings(self) -> None:
@@ -364,9 +336,7 @@ class CdpWindow(QMainWindow):
         self.statusBar().showMessage(text, 8000)
 
     def show_count(self) -> None:
-        shown = sum(1 for row in range(self.table.rowCount()) if not self.table.isRowHidden(row))
-        total = self.table.rowCount()
-        self.lbl_count.setText(f"{shown} of {total} assets." if shown != total else f"{total} assets.")
+        self.lbl_count.setText(f"{self.table.rowCount()} assets.")
 
     def _last_folder(self) -> str:
         """The folder of the most recently opened file, or the home folder."""

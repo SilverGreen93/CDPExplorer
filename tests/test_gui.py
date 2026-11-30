@@ -277,7 +277,7 @@ def test_close_all_empties_the_listing(five_st):
 
 
 # ---------------------------------------------------------------------------
-# sorting, filtering and finding
+# sorting and finding
 # ---------------------------------------------------------------------------
 def test_sorting_a_column_moves_the_whole_row(five_st):
     five_st.table.sortItems(1)
@@ -298,52 +298,110 @@ def test_sorting_the_build_column_sorts_as_the_text_on_screen(five_st):
     assert builds == ["1.0", "1.0", "1.3", "1.3", "1.3"]
 
 
-def test_filtering_hides_the_rows_that_do_not_match(five_st):
-    assert five_st.table.set_filter("track") == 3
-    five_st.show_count()
-    assert five_st.lbl_count.text() == "3 of 5 assets."
-
-
-def test_clearing_the_filter_shows_everything_again(five_st):
-    five_st.table.set_filter("nothing matches this")
-    assert five_st.table.set_filter("") == 5
-    five_st.show_count()
-    assert five_st.lbl_count.text() == "5 assets."
-
-
-def test_a_filter_looks_in_every_column(five_st):
-    assert five_st.table.set_filter("5st.cdp") == 5
-    assert five_st.table.set_filter("scenery") == 2
-
-
 def test_finding_selects_the_row_that_matches(five_st):
-    five_st.find_dialog.edit.setText("1w ancor")
-    five_st.find_next()
+    five_st.find_panel.find_field.setText("1w ancor")
+    five_st.find_panel.find_next()
     assert five_st.table.current_asset().username == "1w ancor"
-    assert "Found <kuid:5699:223000>" in five_st.lbl_status.text()
+    assert "Found on row 5" in five_st.lbl_status.text()
 
 
 def test_finding_says_when_nothing_matches(five_st):
-    five_st.find_dialog.edit.setText("no such asset")
-    five_st.find_next()
-    assert "No asset matches" in five_st.lbl_status.text()
+    five_st.find_panel.find_field.setText("no such asset")
+    five_st.find_panel.find_next()
+    assert "Nothing in the listing says no such asset" in five_st.lbl_status.text()
+
+
+def test_finding_an_empty_box_says_there_is_nothing_to_look_for(five_st):
+    five_st.find_panel.find_field.setText("")
+    five_st.find_panel.find_next()
+    assert five_st.lbl_status.text() == "Nothing to look for"
 
 
 def test_finding_walks_on_to_the_next_match(five_st):
-    five_st.find_dialog.edit.setText("<kuid:303030")
-    five_st.find_next()
+    five_st.find_panel.find_field.setText("<kuid:303030")
+    five_st.find_panel.find_next()
     first = five_st.table.current_asset().kuid_text
-    five_st.find_next()
+    five_st.find_panel.find_next()
     assert (first, five_st.table.current_asset().kuid_text) == (
         "<kuid:303030:10091>",
         "<kuid:303030:10092>",
     )
 
 
-def test_searching_for_nothing_shows_the_rows_again(five_st):
-    five_st.table.set_filter("track")
-    five_st.find_dialog.find_next.emit("", False)
-    assert not any(five_st.table.isRowHidden(row) for row in range(five_st.table.rowCount()))
+def test_finding_wraps_round_and_says_so(five_st):
+    """The rows go in a ring: the bottom of the listing is not a wall."""
+    five_st.find_panel.find_field.setText("track")
+    five_st.table.selectRow(4)
+    five_st.find_panel.find_next()
+    assert five_st.table.currentRow() == 1
+    assert five_st.lbl_status.text() == "Found on row 2, from the top of the listing again"
+
+
+def test_finding_backwards_walks_to_the_previous_match(five_st):
+    five_st.find_panel.find_field.setText("track")
+    five_st.table.selectRow(4)
+    five_st.find_panel.find_previous()
+    assert five_st.table.currentRow() == 3
+    five_st.find_panel.find_previous()
+    assert five_st.table.currentRow() == 1
+
+
+def test_finding_backwards_wraps_round_and_says_so(five_st):
+    five_st.find_panel.find_field.setText("track")
+    five_st.table.selectRow(1)
+    five_st.find_panel.find_previous()
+    assert five_st.table.currentRow() == 4
+    assert five_st.lbl_status.text() == "Found on row 5, from the bottom of the listing again"
+
+
+def test_the_search_panel_stands_at_the_bottom_and_starts_away(five_st, qapp):
+    five_st.show()
+    qapp.processEvents()
+    assert five_st.find_panel.isHidden()
+    five_st.find_panel.open()
+    qapp.processEvents()
+    assert not five_st.find_panel.isHidden()
+    assert five_st.find_panel.find_field.hasFocus()
+    five_st.find_panel.close_panel()
+    qapp.processEvents()
+    assert five_st.find_panel.isHidden()
+    assert five_st.table.hasFocus()
+
+
+def test_opening_the_search_offers_the_kuid_being_looked_at(five_st):
+    five_st.table.selectRow(0)
+    five_st.find_panel.open()
+    assert five_st.find_panel.find_field.text() == "<kuid:303030:10091>"
+
+
+def test_the_letters_may_be_written_any_way_by_default(five_st):
+    five_st.find_panel.find_field.setText("AL_TRAVA")
+    five_st.find_panel.find_next()
+    assert five_st.table.current_asset().username == "Al_trava_1"
+
+
+def test_match_case_only_finds_the_letters_as_written(five_st):
+    five_st.find_panel.match_case.setChecked(True)
+    five_st.find_panel.find_field.setText("AL_TRAVA")
+    five_st.find_panel.find_next()
+    assert "Nothing in the listing says AL_TRAVA" in five_st.lbl_status.text()
+    five_st.find_panel.find_field.setText("Al_trava")
+    five_st.find_panel.find_next()
+    assert five_st.table.current_asset().username == "Al_trava_1"
+
+
+def test_whole_word_skips_the_text_joined_into_a_longer_word(five_st):
+    """Al_trava_1 says trava only as half a word: the underscore joins it."""
+    five_st.find_panel.find_field.setText("trava")
+    five_st.find_panel.find_next()
+    assert five_st.table.current_asset().username == "Al_trava_1"
+    five_st.find_panel.whole_word.setChecked(True)
+    five_st.table.clearSelection()
+    five_st.find_panel.find_next()
+    assert "Nothing in the listing says trava" in five_st.lbl_status.text()
+    five_st.find_panel.find_field.setText("ancor")
+    five_st.find_panel.find_next()
+    assert five_st.table.current_asset().username == "1w ancor"
 
 
 # ---------------------------------------------------------------------------

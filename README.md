@@ -132,22 +132,28 @@ item asks for it.
   even appears, which is what "Open with CDP Explorer" does.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
-  asset; Find... (Ctrl+F) and Find next (F3); Settings... (Ctrl+,).
+  asset; Find... (Ctrl+F); Settings... (Ctrl+,).
 - **Asset**: Copy KUID (Ctrl+C) and Copy asset info (Ctrl+I) for the selected
   rows; Extract as CDP... (Ctrl+X) and Extract all as CDP... (Ctrl+A) write
   them out, and a double-click on a row is Extract as CDP...
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
-- Find... is a modeless box: it hides the rows that do not match rather than
-  removing them, so clearing the search shows the listing as it was. It matches
-  any column, and the tick box makes it care about case.
+- Find... (Ctrl+F) raises a search panel at the bottom of the window instead
+  of a box of its own, so the listing stays exactly where it was. Type and
+  press Enter, or press Find next (F3) / Find prev (Shift+F3): the selection
+  walks the rows that say the text, in any column, and goes round in a ring -
+  the bottom of the listing is not a wall, and the status line says so when it
+  wraps. Match case and Whole word narrow the search; whole Trainz words
+  count the dash and the underscore in, so `trava` is not a whole word inside
+  `Al_trava_1`. F3 and Shift+F3 belong to the panel: they answer from the Find
+  box too, and Close (or Escape) puts them away with it.
+- The status line says what was read, what could not be, and what the search
+  panel last found; the corner says how many assets are on the listing; the
+  bar between them runs while a big pack is being extracted.
 - Settings... is the three parts of an extracted asset's name, the two ticks
   (`--underscores`, `--kuid2`) and the collision choice - and a line showing
   what a real asset would be called under the settings on screen. That preview
   is the point of the box.
-- The status line says what was read and what could not be; the corner shows
-  how many rows are on screen out of how many were read; the bar between them
-  runs while a big pack is being extracted.
 - The window comes back the size it was closed at.
 
 The settings are stored in:
@@ -170,15 +176,16 @@ src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellin
 src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
 src/cdpexplorer/extraction.py  extract_to(): the one way a pack is unpacked
+src/cdpexplorer/search.py      row_matches(): what the Find box looks for
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
 src/cdpexplorer/paths.py       where that folder is, per system
 src/cdpexplorer/cli.py         command line
 src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
-                               find_dialog.py, settings_dialog.py, about.py,
+                               find.py, settings_dialog.py, about.py,
                                resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         258 tests
+tests/                         268 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

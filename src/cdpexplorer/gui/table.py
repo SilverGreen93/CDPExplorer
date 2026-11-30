@@ -7,8 +7,10 @@ of its asset in the list it came from: :meth:`asset_at` and
 :meth:`selected_assets` go by that number rather than by the row on screen, and
 a sort cannot mix an extract up with the wrong asset.
 
-Rows that a search does not match are hidden rather than removed, so the
-listing stays as it was and clearing the search shows everything again.
+Searching walks a selection over the rows - :meth:`find_row` and
+:meth:`previous_row` - rather than hiding the ones that do not match, so the
+listing stays exactly as it was and the keys only move what is already on
+screen.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, Q
 
 from ..asset import COLUMNS, Asset
 from ..export import asset_list_text, kuid_list_text
+from ..search import row_matches
 
 __all__ = ["AssetTable"]
 
@@ -60,8 +63,6 @@ class AssetTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         #: every asset on screen, in the order the files listed them
         self.assets: list[Asset] = []
-        #: what is being searched for, empty when nothing is
-        self.filter_text = ""
 
     # ------------------------------------------------------------------
     # filling it in
@@ -79,11 +80,10 @@ class AssetTable(QTableWidget):
     def clear_assets(self) -> None:
         """Empty the listing."""
         self.assets = []
-        self.filter_text = ""
         self._rebuild()
 
     def _rebuild(self) -> None:
-        """Put the rows back from :attr:`assets`, keeping the current search."""
+        """Put the rows back from :attr:`assets`."""
         self.setSortingEnabled(False)
         self.setRowCount(len(self.assets))
         for row, asset in enumerate(self.assets):
@@ -94,7 +94,6 @@ class AssetTable(QTableWidget):
                     item.setToolTip(value)
                 self.setItem(row, column, item)
         self.setSortingEnabled(True)
-        self.apply_filter(self.filter_text)
 
     # ------------------------------------------------------------------
     # what is selected
@@ -123,47 +122,58 @@ class AssetTable(QTableWidget):
     # ------------------------------------------------------------------
     # searching
     # ------------------------------------------------------------------
-    def set_filter(self, text: str) -> int:
-        """Show only the rows matching ``text``; returns how many do."""
-        self.filter_text = text
-        self.apply_filter(text)
-        return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
+    def _says(self, row: int, text: str, match_case: bool, whole_word: bool) -> bool:
+        """Whether any cell of ``row`` says ``text``."""
+        values = [
+            (self.item(row, column) or QTableWidgetItem()).text()
+            for column in range(self.columnCount())
+        ]
+        return row_matches(values, text, match_case=match_case, whole_word=whole_word)
 
-    def apply_filter(self, text: str) -> None:
-        """Hide the rows ``text`` does not match; empty text shows them all."""
-        needle = text.casefold()
-        for row in range(self.rowCount()):
-            if not needle:
-                self.setRowHidden(row, False)
-                continue
-            shown = any(
-                (self.item(row, column) or QTableWidgetItem()).text().casefold().find(needle) >= 0
-                for column in range(self.columnCount())
-            )
-            self.setRowHidden(row, not shown)
+    def find_row(
+        self,
+        text: str,
+        *,
+        match_case: bool = False,
+        whole_word: bool = False,
+        after: int = -1,
+    ) -> int:
+        """The next row after ``after`` saying ``text``, or -1 when none does.
 
-    def find_row(self, text: str, *, case_sensitive: bool = False, after: int = -1) -> int:
-        """The next row after ``after`` holding ``text``, or -1 when none does.
-
-        Hidden rows are searched too, so a search that matches something the
-        filter has tucked away still reports it; the caller decides whether to
-        show it.
+        A search that finds nothing past that point starts again at the top of
+        the listing, which is what pressing the same key over and over comes to
+        mean: the rows are gone round in a ring, and the bottom is not a wall.
         """
-        if not text:
+        if not text or not self.rowCount():
             return -1
         for offset in range(1, self.rowCount() + 1):
-            row = (after + offset) % self.rowCount() if self.rowCount() else -1
-            if row < 0:
-                return -1
-            for column in range(self.columnCount()):
-                item = self.item(row, column)
-                if item is None:
-                    continue
-                haystack, needle = item.text(), text
-                if not case_sensitive:
-                    haystack, needle = haystack.casefold(), needle.casefold()
-                if needle in haystack:
-                    return row
+            row = (after + offset) % self.rowCount()
+            if self._says(row, text, match_case, whole_word):
+                return row
+        return -1
+
+    def previous_row(
+        self,
+        text: str,
+        *,
+        match_case: bool = False,
+        whole_word: bool = False,
+        before: int = -1,
+    ) -> int:
+        """The last row before ``before`` saying ``text``, or -1 when none does.
+
+        The same ring as :meth:`find_row`, gone round the other way: a search
+        that finds nothing before that point takes the last row of the listing,
+        so the key can be pressed again and again without stopping at the top.
+        Nothing selected (``before`` of -1) starts from the very bottom.
+        """
+        if not text or not self.rowCount():
+            return -1
+        start = before if before >= 0 else self.rowCount()
+        for offset in range(1, self.rowCount() + 1):
+            row = (start - offset) % self.rowCount()
+            if self._says(row, text, match_case, whole_word):
+                return row
         return -1
 
     # ------------------------------------------------------------------
