@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -38,6 +39,7 @@ from .filter import FilterBar
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
+from .tree import FileTree
 
 __all__ = ["CdpWindow"]
 
@@ -66,15 +68,29 @@ class CdpWindow(QMainWindow):
         self.table = AssetTable()
         # the filter box sits right above the listing, so what it holds is
         # always what the listing below is showing
-        central = QWidget()
-        box = QVBoxLayout(central)
+        listing = QWidget()
+        box = QVBoxLayout(listing)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
-        self.filter_bar = FilterBar(self.table, central)
+        self.filter_bar = FilterBar(self.table, listing)
         self.filter_bar.refiltered.connect(self.show_count)
         box.addWidget(self.filter_bar)
         box.addWidget(self.table)
-        self.setCentralWidget(central)
+
+        # the tree of opened files stands to the left of the filter and the
+        # listing, on a splitter of its own so a person can widen it when an
+        # asset holds a folder called "block2-block5_a.texture.txt"
+        self.file_tree = FileTree()
+        self.file_tree.asset_chosen.connect(
+            lambda kuid: self.table.select_asset(kuid)
+        )
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.file_tree)
+        splitter.addWidget(listing)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([280, 620])
+        self.setCentralWidget(splitter)
         self.table.doubleClicked.connect(lambda _: self.extract_selected())
 
         self.worker: ExtractWorker | None = None
@@ -180,6 +196,7 @@ class CdpWindow(QMainWindow):
             QMessageBox.warning(self, DISPLAY_NAME, str(exc))
             return False
         self.table.add_assets(assets)
+        self.file_tree.set_assets(self.table.assets)
         self.show_count()
         self.status_message(f"{len(assets)} assets from {Path(path).name}.")
         return True
@@ -187,6 +204,7 @@ class CdpWindow(QMainWindow):
     def close_all(self) -> None:
         """Empty the listing."""
         self.table.clear_assets()
+        self.file_tree.set_assets([])
         self.show_count()
         self.status_message("Closed.")
 

@@ -62,6 +62,9 @@ class Asset:
     #: the name of the asset's container, which the file spells as a kuid;
     #: what the game matches a search against
     container_name: str = ""
+    #: every file the asset carries, in the order the file lists them, with
+    #: any folders written as path parts: "lxd2_shadow/black.tga"
+    contents: list[str] = field(default_factory=list)
 
     def set_trainz_build(self, build: float | str) -> None:
         """Record which Trainz build the asset was made for.

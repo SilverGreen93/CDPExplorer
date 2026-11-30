@@ -141,6 +141,12 @@ item asks for it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
   their widest entry needs; Era, Description and Filename you can resize by
   hand, and Filename soaks up whatever width is left over.
+- A tree down the left maps what is open: a fixed "All opened files" root,
+  a branch per opened file, that file's asset kuids under it, and under each
+  kuid the files and folders the asset carries, in the order the pack lists
+  them. Picking an asset's kuid in the tree selects its row in the listing
+  (and shows it again if the filter had tucked it away). The tree follows
+  the listing - open a file or Close all and it is rebuilt to match.
 - The filter box above the listing keeps only the rows whose text says what
   you type, and it acts on every keystroke - nothing to apply, nothing to
   re-run. An X inside the box empties it and brings the whole listing back.
@@ -183,11 +189,11 @@ src/cdpexplorer/settings.py    settings.json: what is remembered between runs
 src/cdpexplorer/paths.py       where that folder is, per system
 src/cdpexplorer/cli.py         command line
 src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
-                               filter.py, settings_dialog.py, about.py,
-                               resources.py
+                               filter.py, tree.py, settings_dialog.py,
+                               about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         270 tests
+tests/                         279 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

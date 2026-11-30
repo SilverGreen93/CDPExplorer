@@ -395,6 +395,92 @@ def test_clearing_the_listing_keeps_the_filter_written_in_the_box(five_st):
 
 
 # ---------------------------------------------------------------------------
+# the tree of opened files
+# ---------------------------------------------------------------------------
+def text_of(item):
+    return item.text(0) if item is not None else None
+
+
+def test_the_tree_starts_as_an_empty_root(window):
+    root = window.file_tree.topLevelItem(0)
+    assert text_of(root) == "All opened files"
+    assert root.childCount() == 0
+
+
+def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    root = five_st.file_tree.topLevelItem(0)
+    assert [text_of(root.child(i)) for i in range(root.childCount())] == [
+        "5st.cdp",
+        "kuid 393457 13.cdp",
+    ]
+
+
+def test_each_file_branch_holds_its_assets_by_kuid(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    bogey_branch = five_st.file_tree.topLevelItem(0).child(1)
+    assert [text_of(bogey_branch.child(i)) for i in range(bogey_branch.childCount())] == [
+        "<kuid:393457:13>"
+    ]
+    five_branch = five_st.file_tree.topLevelItem(0).child(0)
+    assert [text_of(five_branch.child(i)) for i in range(five_branch.childCount())] == [
+        "<kuid:303030:10091>",
+        "<kuid:5699:3200131>",
+        "<kuid:303030:10092>",
+        "<kuid:5699:320014>",
+        "<kuid:5699:223000>",
+    ]
+
+
+def test_an_asset_branch_holds_its_folders_and_files_in_the_packs_order(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    asset_branch = five_st.file_tree.topLevelItem(0).child(1).child(0)
+    names = [text_of(asset_branch.child(i)) for i in range(asset_branch.childCount())]
+    assert names == [
+        "lxd2_shadow",
+        "anim.kin",
+        "wozek.texture.txt",
+        "kolo.texture.txt",
+        "hamulec.texture.txt",
+        "hamulec.tga",
+        "lxd2_bogey.im",
+        "wozek_add.tga",
+        "kolo.tga",
+        "wozek.bmp",
+    ]
+    shadow = asset_branch.child(0)
+    assert [text_of(shadow.child(i)) for i in range(shadow.childCount())] == [
+        "lxd2_shadow.im",
+        "black.texture.txt",
+        "black.tga",
+    ]
+
+
+def test_the_tree_empties_with_the_listing(five_st):
+    five_st.close_all()
+    root = five_st.file_tree.topLevelItem(0)
+    assert root.childCount() == 0
+
+
+def test_picking_an_assets_kuid_in_the_tree_selects_its_row(five_st):
+    root = five_st.file_tree.topLevelItem(0)
+    kuid_item = root.child(0).child(2)  # 5st.cdp, <kuid:303030:10092>
+    assert kuid_item.text(0) == "<kuid:303030:10092>"
+    five_st.file_tree.itemClicked.emit(kuid_item, 0)
+    assert five_st.table.current_asset().kuid_text == "<kuid:303030:10092>"
+
+
+def test_a_kuid_picked_in_the_tree_shows_a_filtered_out_row_again(five_st):
+    five_st.filter_bar.filter_field.setText("track")
+    root = five_st.file_tree.topLevelItem(0)
+    kuid_item = root.child(0).child(0)  # a scenery asset, hidden by the filter
+    five_st.file_tree.itemClicked.emit(kuid_item, 0)
+    row = five_st.table.currentRow()
+    assert not five_st.table.isRowHidden(row)
+    assert five_st.table.item(row, COLUMNS.index("KUID")).text() == "<kuid:303030:10091>"
+
+
+# ---------------------------------------------------------------------------
 # the clipboard
 # ---------------------------------------------------------------------------
 def test_the_kuid_list_goes_on_the_clipboard(five_st, qapp):

@@ -167,6 +167,21 @@ class AssetTable(QTableWidget):
     # ------------------------------------------------------------------
     # filtering
     # ------------------------------------------------------------------
+    def select_asset(self, kuid_text: str) -> bool:
+        """Put the selection on the row whose kuid is ``kuid_text``.
+
+        A row the filter has tucked away is shown again first, so a pick in
+        the file tree always lands where the eyes can see it.
+        """
+        for row in range(self.rowCount()):
+            item = self.item(row, COL_KUID)
+            if item is not None and item.text() == kuid_text:
+                self.setRowHidden(row, False)
+                self.selectRow(row)
+                self.scrollToItem(item)
+                return True
+        return False
+
     def set_filter(self, text: str, column: int | None = None) -> int:
         """Show only the rows saying ``text``; returns how many do.
 

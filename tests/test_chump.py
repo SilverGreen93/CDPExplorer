@@ -131,6 +131,37 @@ def test_the_kuid_list_matches_the_one_the_old_program_wrote():
         assert kuid_list_text(read_assets(sample(stem))) == read_as_written(SAMPLES / f"{stem}.txt")
 
 
+# ---------------------------------------------------------------------------
+# the file manifest every asset carries
+# ---------------------------------------------------------------------------
+def test_an_asset_lists_the_files_it_carries_in_the_order_of_the_pack():
+    """The manifest of the sample bogey, folders written as path parts."""
+    bogey = read_assets(sample("kuid 393457 13"))[0]
+    assert bogey.contents == [
+        "lxd2_shadow/lxd2_shadow.im",
+        "lxd2_shadow/black.texture.txt",
+        "lxd2_shadow/black.tga",
+        "anim.kin",
+        "wozek.texture.txt",
+        "kolo.texture.txt",
+        "hamulec.texture.txt",
+        "hamulec.tga",
+        "lxd2_bogey.im",
+        "wozek_add.tga",
+        "kolo.tga",
+        "wozek.bmp",
+    ]
+
+
+def test_every_asset_of_every_sample_says_what_it_holds():
+    """No pack here has an asset with no files; the folder walk never breaks."""
+    for stem in STEMS:
+        for asset in read_assets(sample(stem)):
+            assert asset.contents, stem
+            for path in asset.contents:
+                assert all(part for part in path.split("/")), (stem, path)
+
+
 def test_a_listing_is_written_the_way_a_spreadsheet_wants_it():
     """CRLF down the whole file, and no line after the last row.
 

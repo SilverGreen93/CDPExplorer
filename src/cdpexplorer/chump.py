@@ -15,9 +15,11 @@ strings are plain bytes in the file, read here as UTF-8.
     type 04  binary      05 null    0d kuid (8 bytes)
 
 This module only reads what a listing and an extraction need: the assets in
-the top-level ``assets`` container, and each asset's few listing tags.  The
-rest of the tree - a sub-container's meshes, textures and config tags - is
-stepped over by length, which is what keeps a large pack file cheap to open.
+the top-level ``assets`` container, each asset's few listing tags, and the
+names of the files and folders inside each asset's ``files`` container.
+Everything else deeper in the tree - a mesh-table's contents, the bytes of
+each file - is stepped over by length, which is what keeps a large pack file
+cheap to open.
 Each asset remembers where it lives in the file so it can be written back out
 without the file being read again.
 
@@ -262,9 +264,11 @@ def _read_asset_tags(reader: _Reader, end: int, asset: Asset) -> None:
         payload = tag.payload_size
 
         if tag.tag_type == CONTAINER:
-            # an asset's own config is what is being listed: a mesh-table or a
-            # files container is stepped over whole
-            pass
+            # an asset's own config is what is being listed: a mesh-table is
+            # stepped over whole, but the names inside a "files" container
+            # are the asset's own files and folders, worth keeping
+            if tag.name == "files":
+                _read_file_names(reader, tag.end, "", asset.contents)
         elif tag.tag_type == INT32:
             # a legacy asset writes its kuid as a bare int32, with the user
             # part left out because in those it was always -1
@@ -293,6 +297,22 @@ def _read_asset_tags(reader: _Reader, end: int, asset: Asset) -> None:
                 f"{asset.source}: tag {tag.name!r} at byte {tag.offset} has unknown type {tag.tag_type}"
             )
 
+        reader.seek(tag.end)
+
+
+def _read_file_names(reader: _Reader, end: int, prefix: str, names: list[str]) -> None:
+    """Every file inside one ``files`` container, folders and all.
+
+    Only the names are read: each file's bytes are stepped over by length,
+    so listing a big pack stays cheap.  Folders are containers among the
+    files, and their names become path parts - ``lxd2_shadow/black.tga``.
+    """
+    while reader.position < end:
+        tag = _read_tag(reader)
+        if tag.tag_type == CONTAINER:
+            _read_file_names(reader, tag.end, prefix + tag.name + "/", names)
+        else:
+            names.append(prefix + tag.name)
         reader.seek(tag.end)
 
 

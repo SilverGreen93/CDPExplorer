@@ -8,6 +8,7 @@ The pieces are split so each can be read on its own:
 ``extract.py``          writing assets out, in a worker thread
 ``settings_dialog.py``  how exported files are named and when they are kept
 ``filter.py``           the filter box above the listing
+``tree.py``             the tree of opened files, their assets and their contents
 
 The CDP files themselves are read by :mod:`cdpexplorer.chump`, which knows
 nothing about Qt; this package only draws.
