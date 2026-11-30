@@ -38,6 +38,11 @@ class FileTree(QTreeWidget):
         super().__init__(parent)
         self.setHeaderHidden(True)
         self.setUniformRowHeights(True)
+        # an asset's files sit four levels down, and the style's usual step
+        # of 20 px a level leaves no room for a name like
+        # "block2-block5_a.texture.txt": take half of what the style asks
+        # for, so the tree still keeps its proportions on other styles
+        self.setIndentation(self.indentation() // 2)
         self.itemClicked.connect(self._clicked)
         self._root = QTreeWidgetItem(self, [ROOT_LABEL])
         self._root.setExpanded(True)

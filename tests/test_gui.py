@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QFileDialog,
     QHeaderView,
     QMessageBox,
+    QTreeWidget,
 )
 
 from cdpexplorer import __version__  # noqa: E402
@@ -405,6 +406,12 @@ def test_the_tree_starts_as_an_empty_root(window):
     root = window.file_tree.topLevelItem(0)
     assert text_of(root) == "All opened files"
     assert root.childCount() == 0
+
+
+def test_the_tree_indents_its_levels_by_half_what_the_style_asks(window):
+    """The names four levels down need the room the wide steps would take."""
+    usual = QTreeWidget().indentation()
+    assert window.file_tree.indentation() == usual // 2
 
 
 def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_st):
