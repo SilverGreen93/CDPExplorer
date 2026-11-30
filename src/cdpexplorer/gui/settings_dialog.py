@@ -107,11 +107,15 @@ class SettingsDialog(QDialog):
         layout.addWidget(name_group)
         layout.addWidget(self.underscores)
         layout.addWidget(self.kuid2)
-        layout.addSpacing(8)
         layout.addWidget(QLabel("If a file of that name is already there:", self))
         layout.addWidget(self.policy)
-        layout.addSpacing(8)
         layout.addWidget(buttons)
+
+        # the layout's own size is cramped; take a third more width than it
+        # asks for so the pattern box and the placeholder line have room to
+        # be read on one line each
+        hint = self.sizeHint()
+        self.resize(hint.width() * 4 // 3, hint.height())
 
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
