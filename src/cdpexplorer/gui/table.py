@@ -20,7 +20,16 @@ from typing import Iterable
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView
 
-from ..asset import COLUMNS, Asset
+from ..asset import (
+    COLUMNS,
+    Asset,
+    COL_BUILD,
+    COL_CLASS,
+    COL_KIND,
+    COL_KUID,
+    COL_REGION,
+    COL_USERNAME,
+)
 from ..export import asset_list_text, kuid_list_text
 
 __all__ = ["AssetTable"]
@@ -59,7 +68,12 @@ class AssetTable(QTableWidget):
         self.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self.setAlternatingRowColors(True)
         self.horizontalHeader().setStretchLastSection(True)
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        # everything is draggable, except the short columns, which snap to the
+        # widest text they hold and keep that width as the listing changes
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        for column in (COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         #: every asset on screen, in the order the files listed them
         self.assets: list[Asset] = []
         #: what the box above the table is filtering by, empty when it is empty

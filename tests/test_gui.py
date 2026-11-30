@@ -32,11 +32,13 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QDialogButtonBox,
     QFileDialog,
+    QHeaderView,
     QMessageBox,
 )
 
 from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
+from cdpexplorer.asset import COLUMNS  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 
@@ -284,6 +286,21 @@ def test_sorting_a_column_moves_the_whole_row(five_st):
     assert five_st.table.item(0, 0).text() == "<kuid:5699:3200131>"
 
 
+def test_the_short_columns_snap_to_the_text_they_hold(five_st):
+    """KUID through Region fit themselves; Era, Description and Filename do not."""
+    header = five_st.table.horizontalHeader()
+    for name in ("KUID", "Username", "Kind", "Class", "Build", "Region"):
+        mode = header.sectionResizeMode(COLUMNS.index(name))
+        assert mode == QHeaderView.ResizeMode.ResizeToContents, name
+    for name in ("Era", "Description", "Filename"):
+        assert header.sectionResizeMode(COLUMNS.index(name)) == QHeaderView.ResizeMode.Interactive, name
+
+
+def test_an_auto_fit_column_grows_for_the_text_it_holds(five_st):
+    """Qt starts every column at ~100px; the kuids in the sample are longer."""
+    assert five_st.table.columnWidth(COLUMNS.index("KUID")) > 100
+
+
 def test_a_sorted_row_still_knows_which_asset_it_shows(five_st):
     """Extraction goes by the asset, not by the row, so a sort cannot mix it up."""
     five_st.table.sortItems(1, Qt.SortOrder.DescendingOrder)
@@ -325,8 +342,6 @@ def test_apply_on_narrows_the_filter_to_the_picked_column(five_st):
 
 
 def test_the_dropdown_offers_every_column_and_all_columns_first(five_st):
-    from cdpexplorer.asset import COLUMNS
-
     items = [
         five_st.filter_bar.columns.itemText(index)
         for index in range(five_st.filter_bar.columns.count())

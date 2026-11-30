@@ -138,6 +138,9 @@ item asks for it.
   them out, and a double-click on a row is Extract as CDP...
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
+- KUID, Username, Kind, Class, Build and Region always take exactly the width
+  their widest entry needs; Era, Description and Filename you can resize by
+  hand, and Filename soaks up whatever width is left over.
 - The filter box above the listing keeps only the rows whose text says what
   you type, and it acts on every keystroke - nothing to apply, nothing to
   re-run. An X inside the box empties it and brings the whole listing back.
