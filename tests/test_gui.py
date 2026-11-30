@@ -272,6 +272,22 @@ def test_a_pack_that_is_not_there_is_reported_and_the_window_still_opens(qapp, s
     win.close()
 
 
+def test_a_pack_that_cannot_be_understood_names_itself_in_the_complaint(five_st, said, tmp_path):
+    """Which pack failed has to be in the message, not just what went wrong.
+
+    Several packs can be open at once, so a status line about "the tag at byte
+    4711" would leave a person guessing which file to go and look at.
+    """
+    broken = tmp_path / "half a pack.cdp"
+    broken.write_bytes((SAMPLES / "5st.cdp").read_bytes()[:1000])
+
+    assert five_st.open_path(str(broken)) is False
+
+    assert "half a pack.cdp" in five_st.lbl_status.text()
+    assert "half a pack.cdp" in said[-1][2]
+    assert five_st.table.rowCount() == 5, "the pack already open is left as it was"
+
+
 def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
     picks.choose = [str(SAMPLES / "5st.cdp")]
     window.add_files()

@@ -17,7 +17,8 @@ Features:
   exports and its extraction, without reaching up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose
-- Reads several packs into one listing, and says what it could not read
+- Reads several packs into one listing, and says which pack it could not read
+  and why
 - Exports the listing, or the rows you picked out of it, as CSV
 - Comes as a window and as a command line, both doing the same thing
 

@@ -272,6 +272,44 @@ def test_a_pack_cut_off_in_the_middle_of_an_asset_says_so():
         read_assets_from(data[:1000])
 
 
+@pytest.mark.parametrize(
+    "harm,about",
+    [
+        (lambda data: data[:HEADER_SIZE + 2], "ends at byte"),
+        (lambda data: data[:1000], "past the end"),
+        (lambda data: data[:HEADER_SIZE] + b"\xff\xff\xff\xff\x00", "the tag at byte"),
+        (lambda data: b"not a chump at all", "is not a CDP file"),
+    ],
+    ids=["cut inside a tag", "cut inside an asset", "a tag that lies", "wrong magic"],
+)
+def test_a_pack_that_does_not_add_up_says_which_pack_it_is(harm, about, tmp_path):
+    """A message about a pack has to say which pack it is about.
+
+    Several packs are open at once and the listing keeps them mixed together,
+    so "the tag at byte 4711" on its own is no use to anyone: the name of the
+    file is what makes the message worth reading.
+    """
+    broken = tmp_path / "half a pack.cdp"
+    broken.write_bytes(harm(sample("5st").read_bytes()))
+
+    with pytest.raises(ChumpError) as raised:
+        read_assets(broken)
+
+    message = str(raised.value)
+    assert about in message
+    assert "half a pack.cdp" in message
+
+
+def test_extracting_from_a_pack_that_does_not_add_up_names_that_pack(tmp_path):
+    broken = tmp_path / "cut away.cdp"
+    broken.write_bytes(sample("5st").read_bytes()[:1000])
+
+    with pytest.raises(ChumpError) as raised:
+        extract_assets(broken)
+
+    assert "cut away.cdp" in str(raised.value)
+
+
 # ---------------------------------------------------------------------------
 # taking an asset out
 # ---------------------------------------------------------------------------

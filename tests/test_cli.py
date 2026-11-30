@@ -330,11 +330,15 @@ def test_a_pack_that_is_not_there_says_so_and_fails(tmp_path, capsys):
     assert "could not be read" in capsys.readouterr().err
 
 
-def test_a_pack_that_cannot_be_understood_says_so(tmp_path, capsys):
+def test_a_pack_that_cannot_be_understood_says_which_pack(tmp_path, capsys):
     broken = tmp_path / "broken.cdp"
     broken.write_bytes(b"not a chump at all")
+
     assert main([str(broken)]) == 1
-    assert "not a CDP file" in capsys.readouterr().err
+
+    err = capsys.readouterr().err
+    assert "not a CDP file" in err
+    assert "broken.cdp" in err, "the message has to say which pack it is about"
 
 
 def test_a_listing_that_cannot_be_written_fails_the_run(tmp_path, capsys):

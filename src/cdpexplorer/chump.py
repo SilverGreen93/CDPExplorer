@@ -127,16 +127,23 @@ class SavePolicy(Enum):
 
 
 class _Reader:
-    """A position-tracked window over the bytes of one CDP file."""
+    """A position-tracked window over the bytes of one CDP file.
 
-    def __init__(self, data: bytes) -> None:
+    The file is named here rather than at the places that complain, so that
+    every complaint about a pack says which pack it is about: several are open
+    at once, and a message that only says "the file" is no use then.
+    """
+
+    def __init__(self, data: bytes, source: Path) -> None:
         self.data = data
+        self.source = source
         self.position = 0
 
     def read(self, count: int, what: str = "data") -> bytes:
         if count < 0 or self.position + count > len(self.data):
             raise ChumpError(
-                f"the file ends at byte {len(self.data)}, where {what} was expected"
+                f"{self.source}: the file ends at byte {len(self.data)}, "
+                f"where {what} was expected"
             )
         chunk = self.data[self.position:self.position + count]
         self.position += count
@@ -150,7 +157,9 @@ class _Reader:
 
     def seek(self, offset: int) -> None:
         if not 0 <= offset <= len(self.data):
-            raise ChumpError(f"cannot go to byte {offset}, past the end of the file")
+            raise ChumpError(
+                f"{self.source}: cannot go to byte {offset}, past the end of the file"
+            )
         self.position = offset
 
 
@@ -180,7 +189,7 @@ class _Tag:
         return self.length - 1 - (len(self.name.encode(_TEXT_ENCODING)) + 1) - 1
 
 
-def _read_header(reader: _Reader, source: Path) -> bytes:
+def _read_header(reader: _Reader) -> bytes:
     """Check the signature and return the file's first twelve bytes.
 
     Those twelve - signature, version and reserved words - are copied into
@@ -190,7 +199,7 @@ def _read_header(reader: _Reader, source: Path) -> bytes:
     reader.seek(0)
     magic = reader.read(4, "the file signature")
     if magic != CHUMP_MAGIC:
-        raise ChumpError(f"{source} is not a CDP file (it starts with {magic!r})")
+        raise ChumpError(f"{reader.source} is not a CDP file (it starts with {magic!r})")
     return magic + reader.read(8, "the version and reserved words")
 
 
@@ -200,7 +209,9 @@ def _read_tag(reader: _Reader) -> _Tag:
     length = reader.read_u32("a tag length")
     name_size = reader.read_u8("a tag name length")
     if name_size == 0 or name_size + 2 > length:
-        raise ChumpError(f"the tag at byte {offset} says it is {length} bytes long")
+        raise ChumpError(
+            f"{reader.source}: the tag at byte {offset} says it is {length} bytes long"
+        )
     name = reader.read(name_size - 1, "a tag name").decode(_TEXT_ENCODING, "replace")
     reader.read_u8("the end of a tag name")  # NUL
     tag_type = reader.read_u8("a tag type")
@@ -228,8 +239,8 @@ def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
     is given.
     """
     origin = source or Path("(memory)")
-    reader = _Reader(data)
-    _read_header(reader, origin)
+    reader = _Reader(data, origin)
+    _read_header(reader)
     content_length = reader.read_u32("the content length")
     end = min(reader.position + content_length, len(data))
 
@@ -394,8 +405,8 @@ def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> lis
     if assets is None:
         assets = read_assets_from(data, source)
 
-    reader = _Reader(data)
-    header = _read_header(reader, source)
+    reader = _Reader(data, source)
+    header = _read_header(reader)
     packed: list[tuple[Asset, bytes]] = []
     for asset in assets:
         if asset.source != source:
@@ -407,8 +418,8 @@ def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> lis
 
 def _pack(source: Path, data: bytes, asset: Asset, wanted: Kuid) -> bytes:
     """One asset of a file already read, wrapped as a CDP file of its own."""
-    reader = _Reader(data)
-    return _pack_with_header(_read_header(reader, source), _asset_span(data, source, asset), wanted)
+    reader = _Reader(data, source)
+    return _pack_with_header(_read_header(reader), _asset_span(data, source, asset), wanted)
 
 
 def _pack_with_header(header: bytes, span: bytes, wanted: Kuid) -> bytes:
