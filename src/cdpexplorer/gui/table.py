@@ -283,24 +283,3 @@ class AssetTable(QTableWidget):
     def asset_list(self, assets: list[Asset] | None = None) -> str:
         """One line per asset: its kuid, then the name a person calls it by."""
         return asset_list_text(assets if assets is not None else self.assets)
-
-    def asset_info(self, asset: Asset) -> str:
-        """One asset's details as lines a person can paste anywhere.
-
-        Labels rather than a CSV row, because this goes into a forum post or a
-        note, where ``<kuid:1:2>,Untitled,vehicle,,1.3`` reads as noise.
-        """
-        return "\n".join(
-            f"{label}: {value}"
-            for label, value in (
-                ("KUID", asset.kuid_text),
-                ("Username", asset.username),
-                ("Kind", asset.kind),
-                ("Class", asset.category_class),
-                ("Build", asset.trainz_build_text),
-                ("Region", asset.category_region),
-                ("Era", asset.category_era),
-                ("Description", asset.description),
-                ("Filename", str(asset.source)),
-            )
-        )

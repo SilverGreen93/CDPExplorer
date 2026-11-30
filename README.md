@@ -138,33 +138,34 @@ Add packs as many times as you like - the listing grows, and the tree down the
 left says which pack each row came from. Nothing is written to disk unless a
 menu item asks for it.
 
-- **File**: Open file... (Ctrl+O), Export as CSV... (Ctrl+E), Close all (Ctrl+W),
-  Exit. The open dialog leads with *All supported files (`*.cdp *.chump`)* and
-  then offers the two kinds apart. A `.cdp` or `.chump` dropped anywhere on the
-  window is the same as Open file..., and a pack named on the command line is
-  read before the window even appears, which is what "Open with CDP Explorer"
-  does.
+- **File**: Open file... (Ctrl+O), Export as CSV... (Ctrl+E), Extract all as
+  CDPs... (Ctrl+A) - every asset on the listing, one file each, into a folder you
+  name - Close all (Ctrl+W), Exit. The open dialog leads with *All supported
+  files (`*.cdp *.chump`)* and then offers the two kinds apart. A `.cdp` or
+  `.chump` dropped anywhere on the window is the same as Open file..., and a pack
+  named on the command line is read before the window even appears, which is what
+  "Open with CDP Explorer" does.
 - **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
   listing on the clipboard - one comma-separated run of kuids, or one line per
   asset; Settings... (Ctrl+,).
-- **Asset**: Copy KUID (Ctrl+C) and Copy asset info (Ctrl+I) for the selected
-  rows; Extract as CDP... (Ctrl+X) and Extract all as CDP... (Ctrl+A) write
-  them out - one asset asks for the file to write it to, several ask for the
-  folder to write them in - and a double-click on a row is Extract as CDP...
-- A right click asks the same questions about whatever is under the cursor. On
-  one row that is the asset's own menu: Copy KUID, Copy Asset (kuid and name
-  together), Copy Asset details (the row as CSV text) and Extract as individual
-  CDP..., which asks for one `.cdp` file to write - the only kind offered,
-  since it is the only kind that can be written. On several rows - or on a file's
-  branch in the tree, or on the root, which means every opened file - it is the
-  listing's menu: the same three copies for the whole group, then Export KUID
-  list... and Export Asset list... to a `.txt` you name, Export Asset details...
-  to a `.csv` with a header row, and Extract as individual CDPs... to a folder.
-  The tree answers a right click at its root, at a file and at an asset's kuid;
-  the folders and files listed under a kuid are part of an asset rather than
-  assets of their own, so they bring up nothing. The exports are not on the
-  Asset menu, because they ask about a run of rows and only a click can point
-  at one.
+- **Asset** is the menu a right click shows, filled from the same list of
+  commands, so the words and the shortcuts are the same in both places. One row
+  picked out gives that asset's items - Copy KUID (Ctrl+C), Copy Asset (kuid and
+  name together, Ctrl+I), Copy Asset details (the row as CSV text) and Extract as
+  individual CDP... (Ctrl+X), which asks for one `.cdp` file to write - the only
+  kind offered, since it is the only kind that can be written. A run of rows
+  gives the listing's items instead: the same three copies for the whole group,
+  then Export KUID list... and Export Asset list... to a `.txt` you name, Export
+  Asset details... to a `.csv` with a header row, and Extract as individual CDPs...
+  to a folder. The half on show follows the selection, and a shortcut belongs to
+  the half it is written on, so Ctrl+C means one asset and is quiet over a run.
+  A double-click on a row is Extract as individual CDP...
+- A right click asks about whatever is under the cursor: one row gets that
+  asset's items, several rows get the listing's. The tree answers at its root, at
+  a file and at an asset's kuid - a file branch and the root are asked about the
+  rows they stand for, so they get the listing's items - while the folders and
+  files listed under a kuid are part of an asset rather than assets of their own,
+  so they bring up nothing.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
@@ -232,7 +233,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         334 tests
+tests/                         346 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

@@ -10,9 +10,9 @@ always says where the files went.
 Files are read as they are dropped or added, and the listing grows; "Close all"
 empties it.  Nothing is written anywhere without being asked for.
 
-A right click asks the same questions as the Asset menu, about the thing under
-the cursor: one asset gets its own items, a pack or several rows get the
-listing items, and both get an extraction.
+The Asset menu and a right click are the same menu: the same items in the same
+words, one asset's items when one asset is picked out, the listing's when a run
+of them are, and an extraction either way.
 """
 
 from __future__ import annotations
@@ -91,6 +91,9 @@ class CdpWindow(QMainWindow):
 
         self.settings = Settings()
 
+        #: what a right-click menu was asked about, until that menu closes
+        self._clicked_assets: list[Asset] | None = None
+
         self.table = AssetTable()
         # the filter box sits right above the listing, so what it holds is
         # always what the listing below is showing
@@ -126,7 +129,10 @@ class CdpWindow(QMainWindow):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([280, 620])
         self.setCentralWidget(splitter)
-        self.table.doubleClicked.connect(lambda _: self.extract_selected())
+        self.table.doubleClicked.connect(lambda _: self._extract_these())
+        # the Asset menu follows the listing, because it is the menu a right
+        # click shows and both should be about the same thing
+        self.table.itemSelectionChanged.connect(self._refresh_asset_commands)
 
         # a right click asks the same questions as the Asset menu, about the
         # thing under the cursor: one asset, or a whole pack
@@ -137,6 +143,7 @@ class CdpWindow(QMainWindow):
 
         self.worker: ExtractWorker | None = None
         self._build_menus()
+        self._refresh_asset_commands()
         self._build_status_bar()
         self._restore_size()
 
@@ -155,6 +162,9 @@ class CdpWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         self._add(file_menu, "&Open file...", QKeySequence.StandardKey.Open, self.add_files)
         self._add(file_menu, "Export as &CSV...", "Ctrl+E", self.export_csv)
+        # the whole pack, which is a thing to do to a file rather than to an
+        # asset picked out of one
+        self._add(file_menu, "Extract &all as CDPs...", "Ctrl+A", self.extract_all)
         file_menu.addSeparator()
         self._add(file_menu, "&Close all", "Ctrl+W", self.close_all)
         self._add(file_menu, "E&xit", QKeySequence.StandardKey.Quit, self.close)
@@ -165,12 +175,7 @@ class CdpWindow(QMainWindow):
         edit_menu.addSeparator()
         self._add(edit_menu, "Setting&s...", "Ctrl+,", self.open_settings)
 
-        asset_menu = self.menuBar().addMenu("&Asset")
-        self._add(asset_menu, "Copy &KUID", "Ctrl+C", self.copy_kuid)
-        self._add(asset_menu, "Copy asset &info", "Ctrl+I", self.copy_asset_info)
-        asset_menu.addSeparator()
-        self._add(asset_menu, "E&xtract as CDP...", "Ctrl+X", self.extract_selected)
-        self._add(asset_menu, "Extract &all as CDP...", "Ctrl+A", self.extract_all)
+        self._build_asset_commands(self.menuBar().addMenu("&Asset"))
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
@@ -183,6 +188,107 @@ class CdpWindow(QMainWindow):
         action.triggered.connect(slot)
         menu.addAction(action)
         return action
+
+    # ------------------------------------------------------------------
+    # the asset commands, shared by the Asset menu and a right click
+    # ------------------------------------------------------------------
+    def _build_asset_commands(self, menu) -> None:
+        """One set of actions for both the Asset menu and every right-click menu.
+
+        The Asset menu is the context menu: the same items, the same words, the
+        same shortcuts printed beside them, because both places are filled from
+        the two lists written here.  Which half the Asset menu shows follows
+        the listing - one asset picked out, or a run of them - and a shortcut
+        belongs to the half it is written on, so Ctrl+C means "this one asset"
+        and is quiet while a run is selected.
+
+        A ``None`` in a group is the line between its copies and the rest.  The
+        item both halves have, "Copy Asset details", is written twice: a menu
+        keeps one item in one place, and the two halves put it in different
+        places.  Only the single asset's copy carries the shortcut, which is
+        what makes the other half's copy read as an item without one.
+        """
+        self._one_items = [
+            self._asset_action("Copy &KUID", "Ctrl+C", self.copy_kuid),
+            self._asset_action("Copy &Asset", "Ctrl+I", self._copy_line),
+            self._asset_action("Copy Asset &details", None, self._copy_rows),
+            None,
+            self._asset_action("E&xtract as individual CDP...", "Ctrl+X", self._extract_these),
+        ]
+        self._many_items = [
+            self._asset_action("Copy &KUID list", None, self._copy_kuid_list),
+            self._asset_action("Copy Asset &list", None, self._copy_asset_list),
+            self._asset_action("Copy Asset &details", None, self._copy_rows),
+            None,
+            self._asset_action("E&xport KUID list...", None, self._export_kuids),
+            self._asset_action("Export &Asset list...", None, self._export_names),
+            self._asset_action("Export Asset details...", None, self._export_rows),
+            self._asset_action("Extract as individual &CDPs...", None, self._extract_these),
+        ]
+        self._one_shown = self._fill_asset_commands(menu, self._one_items)
+        self._many_shown = self._fill_asset_commands(menu, self._many_items)
+
+    def _asset_action(self, text: str, shortcut, slot) -> QAction:
+        """One asset command: what it says, what it does, and its shortcut."""
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(shortcut)
+        action.triggered.connect(slot)
+        return action
+
+    def _fill_asset_commands(self, menu, group: list) -> list:
+        """Put one group of the asset commands in a menu.
+
+        Returns what went in, separators included, which is what the Asset menu
+        later hides and shows again as the selection changes.
+        """
+        shown = []
+        for item in group:
+            if item is None:
+                shown.append(menu.addSeparator())
+            else:
+                menu.addAction(item)
+                shown.append(item)
+        return shown
+
+    def _refresh_asset_commands(self) -> None:
+        """Show the Asset menu the half the listing asks for.
+
+        Hidden, not greyed out: an item that is not about what is selected
+        should not be there to be read at all.
+        """
+        many = len(self._asked_about()) > 1
+        for item in self._one_shown:
+            item.setVisible(not many)
+        for item in self._many_shown:
+            item.setVisible(many)
+
+    def _asked(self) -> list[Asset]:
+        """The assets the asset commands work on right now.
+
+        A right click names them, and keeps naming them while its menu is
+        open; once the menu is gone the menu bar and the keyboard take what the
+        listing has selected, which is what a click in the Asset menu sees.
+        """
+        if self._clicked_assets is not None:
+            return self._clicked_assets
+        return self._asked_about()
+
+    def _asked_one(self) -> Asset | None:
+        """The one asset the commands work on, or None when there is not one."""
+        assets = self._asked()
+        if len(assets) == 1:
+            return assets[0]
+        if not assets:
+            self.status_message("No asset is selected.")
+        return None
+
+    def _asked_many(self) -> list[Asset]:
+        """The assets the listing commands work on; nothing at all says so."""
+        assets = self._asked()
+        if not assets:
+            self.status_message("No asset is selected.")
+        return assets
 
     def _build_status_bar(self) -> None:
         bar = self.statusBar()
@@ -244,6 +350,7 @@ class CdpWindow(QMainWindow):
         self.table.set_file_filter("")
         self.file_tree.set_assets(self.table.assets)
         self.show_count()
+        self._refresh_asset_commands()
         self.status_message(f"{len(assets)} assets from {Path(path).name}.")
         return True
 
@@ -252,6 +359,7 @@ class CdpWindow(QMainWindow):
         self.table.clear_assets()
         self.file_tree.set_assets([])
         self.show_count()
+        self._refresh_asset_commands()
         self.status_message("Closed.")
 
     # ------------------------------------------------------------------
@@ -291,20 +399,36 @@ class CdpWindow(QMainWindow):
         self._copy(self.table.asset_list(), "asset list")
 
     def copy_kuid(self) -> None:
-        """Put the current asset's kuid on the clipboard."""
-        asset = self.table.current_asset()
+        """Put the asset's kuid on the clipboard."""
+        asset = self._asked_one()
         if asset is None:
-            self.status_message("No asset is selected.")
             return
         self._copy(asset.kuid_text, "kuid")
 
-    def copy_asset_info(self) -> None:
-        """Put the current asset's details on the clipboard, one per line."""
-        asset = self.table.current_asset()
+    def _copy_line(self) -> None:
+        """Put one asset on the clipboard as a line: its kuid, then its name."""
+        asset = self._asked_one()
         if asset is None:
-            self.status_message("No asset is selected.")
             return
-        self._copy(self.table.asset_info(asset), "asset info")
+        self._copy(export.asset_line(asset), "asset")
+
+    def _copy_rows(self) -> None:
+        """Put the assets on the clipboard as CSV rows, the grid's columns."""
+        assets = self._asked_many()
+        if assets:
+            self._copy(_rows_of(assets), "asset details")
+
+    def _copy_kuid_list(self) -> None:
+        """Put several kuids on the clipboard, separated by commas."""
+        assets = self._asked_many()
+        if assets:
+            self._copy(export.kuid_list_text(assets), "kuid list")
+
+    def _copy_asset_list(self) -> None:
+        """Put several assets on the clipboard, one per line, this system's ending."""
+        assets = self._asked_many()
+        if assets:
+            self._copy(export.asset_list_text(assets, end=os.linesep), "asset list")
 
     def _copy(self, text: str, what: str) -> None:
         QApplication.clipboard().setText(text)
@@ -313,15 +437,23 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     # writing a listing out
     # ------------------------------------------------------------------
-    def _export_kuids(self, assets: list[Asset]) -> None:
+    def _export_kuids(self) -> None:
         """Ask for a .txt file and write every kuid into it, one after another."""
-        self._export("Export KUID list...", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets))
+        assets = self._asked_many()
+        if assets:
+            self._write_listing(
+                "Export KUID list...", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets)
+            )
 
-    def _export_names(self, assets: list[Asset]) -> None:
+    def _export_names(self) -> None:
         """Ask for a .txt file and write one line per asset into it."""
-        self._export("Export Asset list...", "assets.txt", _TXT_FILTER, export.asset_list_text(assets))
+        assets = self._asked_many()
+        if assets:
+            self._write_listing(
+                "Export Asset list...", "assets.txt", _TXT_FILTER, export.asset_list_text(assets)
+            )
 
-    def _export_rows(self, assets: list[Asset]) -> None:
+    def _export_rows(self) -> None:
         """Ask for a .csv file and write the rows with a header row above them.
 
         The grid's eight columns, because this is asked about rows that are
@@ -329,14 +461,16 @@ class CdpWindow(QMainWindow):
         all nine, Filename included: a whole listing saved to disk has no tree
         beside it to say where a row came from.
         """
-        self._export(
-            "Export Asset details",
-            "assets.csv",
-            _CSV_FILTER,
-            export.csv_rows_text(assets, header=True),
-        )
+        assets = self._asked_many()
+        if assets:
+            self._write_listing(
+                "Export Asset details...",
+                "assets.csv",
+                _CSV_FILTER,
+                export.csv_rows_text(assets, header=True),
+            )
 
-    def _export(self, title: str, stem: str, file_filter: str, text: str) -> None:
+    def _write_listing(self, title: str, stem: str, file_filter: str, text: str) -> None:
         """Ask for a file, starting where the listing points, and write into it."""
         suggested = str(Path(self._last_folder()) / stem)
         name, _ = QFileDialog.getSaveFileName(self, title, suggested, file_filter)
@@ -381,12 +515,12 @@ class CdpWindow(QMainWindow):
         self._show_menu(assets, self.file_tree.viewport().mapToGlobal(where))
 
     def _asked_about(self) -> list[Asset]:
-        """What a right click in the listing asked about.
+        """What the listing is being asked about, by menu or by keyboard.
 
         A drag across several rows is what makes a list, so several selected
-        rows ask for the listing's menu and one row asks for the single-asset
-        menu.  A row tucked out of sight by a filter is not selected, which is
-        right: the menu works on what the eyes can see.
+        rows ask for the listing's commands and one row asks for the single
+        asset's.  A row tucked out of sight by a filter is not selected, which
+        is right: the commands work on what the eyes can see.
         """
         chosen = self.table.selected_assets()
         if len(chosen) > 1:
@@ -423,47 +557,49 @@ class CdpWindow(QMainWindow):
         return [asset for asset in self.table.assets if str(asset.source) == str(source)]
 
     def _show_menu(self, assets: list[Asset], at: QPoint) -> None:
-        """Build the menu for one asset or for a list of them, and show it."""
+        """Show the asset commands as a menu at ``at``.
+
+        The menu is filled from the same two lists the Asset menu is filled
+        from, so the words, the work and the printed shortcuts are the same in
+        both places.  What they work on is whatever was clicked on, until that
+        menu closes.
+
+        The Asset menu keeps the other half hidden while the listing points at
+        something else; a branch that stands for a run of assets still has to
+        show its own items, so what is hidden is put on show for the length of
+        this menu and hidden again afterwards.
+        """
         if not assets:
             return
-        menu = QMenu(self)
-        if len(assets) == 1:
-            asset = assets[0]
-            menu.addAction("Copy KUID", lambda: self._copy(asset.kuid_text, "kuid"))
-            menu.addAction("Copy Asset", lambda: self._copy(export.asset_line(asset), "asset"))
-            menu.addAction(
-                "Copy Asset details", lambda: self._copy(_rows_of(assets), "asset details")
-            )
-            menu.addSeparator()
-            menu.addAction("Extract as individual CDP...", lambda: self._extract_to_file(asset))
-        else:
-            menu.addAction(
-                "Copy KUID list", lambda: self._copy(export.kuid_list_text(assets), "kuid list")
-            )
-            menu.addAction(
-                "Copy Asset list",
-                lambda: self._copy(export.asset_list_text(assets, end=os.linesep), "asset list"),
-            )
-            menu.addAction(
-                "Copy Asset details", lambda: self._copy(_rows_of(assets), "asset details")
-            )
-            menu.addSeparator()
-            menu.addAction("Export KUID list...", lambda: self._export_kuids(assets))
-            menu.addAction("Export Asset list...", lambda: self._export_names(assets))
-            menu.addAction("Export Asset details...", lambda: self._export_rows(assets))
-            menu.addAction("Extract as individual CDPs...", lambda: self._extract(assets))
-        menu.exec(at)
-        # the menu is only wanted while it is on screen
-        menu.deleteLater()
+        group = self._one_items if len(assets) == 1 else self._many_items
+        self._clicked_assets = assets
+        hidden = [item for item in group if item is not None and not item.isVisible()]
+        for item in hidden:
+            item.setVisible(True)
+        try:
+            menu = QMenu(self)
+            self._fill_asset_commands(menu, group)
+            menu.exec(at)
+            menu.deleteLater()
+        finally:
+            self._clicked_assets = None
+            for item in hidden:
+                item.setVisible(False)
 
     # ------------------------------------------------------------------
     # extracting
     # ------------------------------------------------------------------
-    def extract_selected(self) -> None:
-        """Write the selected assets - or the current one - out as CDP files."""
-        chosen = self.table.selected_assets() or ([self.table.current_asset()] if self.table.current_asset() else [])
+    def _extract_these(self) -> None:
+        """Write the assets asked about out as CDP files of their own.
+
+        One asset asks for the file to write it to, several for the folder to
+        write them in, which is the difference between naming a destination and
+        naming a place.  A double-click on a row comes here too, and so does
+        either half of the Asset menu: which half is on show says which of the
+        two questions is being asked.
+        """
+        chosen = self._asked_many()
         if not chosen:
-            self.status_message("No asset is selected.")
             return
         if len(chosen) == 1:
             self._extract_to_file(chosen[0])

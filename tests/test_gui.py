@@ -35,6 +35,7 @@ from PyQt6.QtCore import (  # noqa: E402
     QUrl,
 )
 from PyQt6.QtGui import QDropEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QDialogButtonBox,
@@ -194,14 +195,15 @@ def test_the_menus_hold_the_commands_the_old_program_had(window):
     for command in [
         "Open file...",
         "Export as CSV...",
+        "Extract all as CDPs...",
         "Close all",
         "Copy KUID list",
         "Copy asset list",
         "Settings...",
         "Copy KUID",
-        "Copy asset info",
-        "Extract as CDP...",
-        "Extract all as CDP...",
+        "Copy Asset",
+        "Copy Asset details",
+        "Extract as individual CDP...",
         "About...",
     ]:
         assert command in items, command
@@ -754,10 +756,11 @@ def test_one_asset_can_be_copied_on_its_own(five_st, qapp):
     five_st.copy_kuid()
     assert qapp.clipboard().text() == "<kuid:303030:10091>"
 
-    five_st.copy_asset_info()
-    info = qapp.clipboard().text()
-    assert "Username: Al_trava_1" in info
-    assert "Filename:" in info
+    five_st._copy_line()
+    assert qapp.clipboard().text() == "<kuid:303030:10091> Al_trava_1"
+
+    five_st._copy_rows()
+    assert qapp.clipboard().text().startswith("<kuid:303030:10091>,Al_trava_1,scenery,")
 
 
 def test_copying_with_nothing_selected_says_so(five_st, qapp):
@@ -891,7 +894,7 @@ def test_only_the_selected_rows_are_extracted(five_st, picks, qapp, tmp_path):
     five_st.table.clearSelection()
     choose_rows(five_st, 0, 2)
     picks.choose = [str(tmp_path)]
-    five_st.extract_selected()
+    five_st._extract_these()
     wait_for_extraction(five_st, qapp)
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -908,7 +911,7 @@ def test_one_asset_extracted_from_the_menu_goes_to_the_file_it_is_named(
     five_st.table.selectRow(0)
     target = tmp_path / "just this one.cdp"
     picks.choose = [str(target)]
-    five_st.extract_selected()
+    five_st._extract_these()
 
     assert [path.name for path in tmp_path.iterdir()] == ["just this one.cdp"]
     assert "Wrote" in five_st.lbl_status.text()
@@ -919,7 +922,7 @@ def test_the_extract_dialog_offers_one_kind_of_file_only(five_st, picks, tmp_pat
     five_st.table.clearSelection()
     five_st.table.selectRow(0)
     picks.choose = [str(tmp_path / "one.cdp")]
-    five_st.extract_selected()
+    five_st._extract_these()
 
     assert picks.asked[0][3] == "CDP files (*.cdp)"
 
@@ -930,14 +933,14 @@ def test_an_extraction_named_as_a_chump_is_still_written_as_a_CDP(
     five_st.table.clearSelection()
     five_st.table.selectRow(0)
     picks.choose = [str(tmp_path / "kuid 303030 10091.chump")]
-    five_st.extract_selected()
+    five_st._extract_these()
 
     assert [path.name for path in tmp_path.iterdir()] == ["kuid 303030 10091.cdp"]
 
 
 def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):
     picks.choose = [str(tmp_path)]
-    window.extract_selected()
+    window._extract_these()
     assert window.worker is None
     assert "No asset is selected" in window.lbl_status.text()
 
@@ -1016,21 +1019,47 @@ def choose_rows(window, *rows: int) -> None:
     )
 
 
-def menu_of(window, widget, point, monkeypatch) -> dict:
+class ContextMenu(dict):
+    """What a right click offered, by name, and what the click asked about.
+
+    The second half is kept here because the window only holds on to it while
+    its menu is open, and a test presses an item after that menu has been
+    answered and gone.
+    """
+
+    def __init__(self, window, menu: QMenu, assets):
+        super().__init__(
+            (action.text().replace("&", ""), action)
+            for action in menu.actions()
+            if not action.isSeparator()
+        )
+        self.window = window
+        self.assets = assets
+
+
+def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
     """What a right click brings up: one name for each item it offers.
 
     ``exec`` is answered here rather than showing the menu and waiting for a
     person, which no test can sit through; the test then presses what it wants
-    with ``press``.
+    with ``press``.  The "&" of a keyboard mnemonic is dropped from the names,
+    which are shared with the Asset menu.
     """
-    shown: list[QMenu] = []
-    monkeypatch.setattr(QMenu, "exec", lambda menu, _at: shown.append(menu))
+    shown: list = []
+
+    def answer(menu, _at):
+        # the click's own answer is only there while its menu is open, so it
+        # is taken here, inside the menu's own lifetime
+        shown.append((menu, window._clicked_assets))
+
+    monkeypatch.setattr(QMenu, "exec", answer)
     if widget is window.file_tree:
         window._tree_menu(point)
     else:
         window._table_menu(point)
     assert len(shown) == 1, "the click was expected to bring up one menu"
-    return {action.text(): action for action in shown[0].actions() if not action.isSeparator()}
+    menu, assets = shown[0]
+    return ContextMenu(window, menu, assets)
 
 
 def no_menu_at(window, widget, point, monkeypatch) -> None:
@@ -1044,9 +1073,41 @@ def no_menu_at(window, widget, point, monkeypatch) -> None:
     assert shown == []
 
 
-def press(items: dict, label: str) -> None:
-    """The item called ``label``, pressed."""
-    items[label].trigger()
+def press(items: ContextMenu, label: str) -> None:
+    """Choose one item of a right-click menu, with that menu still open.
+
+    The item's command works on what the click asked about only while the menu
+    is on screen, which is what putting the answer back for the length of the
+    press says.
+    """
+    items.window._clicked_assets = items.assets
+    try:
+        items[label].trigger()
+    finally:
+        items.window._clicked_assets = None
+
+
+def window_menu(window, title: str) -> QMenu:
+    """One of the window's menus, by the name a person reads."""
+    return next(
+        action.menu()
+        for action in window.menuBar().actions()
+        if action.text().replace("&", "") == title
+    )
+
+
+def asset_menu(window) -> list:
+    """The Asset menu's items, without the half the listing does not ask for."""
+    return [
+        action
+        for action in window_menu(window, "Asset").actions()
+        if not action.isSeparator() and action.isVisible()
+    ]
+
+
+def labels(actions) -> list[str]:
+    """The words of menu items, mnemonics dropped."""
+    return [action.text().replace("&", "") for action in actions]
 
 
 ONE = ["Copy KUID", "Copy Asset", "Copy Asset details", "Extract as individual CDP..."]
@@ -1292,12 +1353,205 @@ def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
     assert qapp.clipboard().text() == "<kuid:393457:13>"
 
 
-def test_the_listing_dialogs_are_not_on_the_asset_menu(five_st):
-    """They ask about a run of rows, which only a right click can point at."""
-    on_screen(five_st, QApplication.instance())
-    labels = [action.text() for menu in five_st.menuBar().findChildren(QMenu) for action in menu.actions()]
-    for missing in ("Export KUID list...", "Export Asset list...", "Export Asset details...", "Copy Asset"):
-        assert missing not in labels
+# ---------------------------------------------------------------------------
+# the Asset menu is the menu a right click shows
+# ---------------------------------------------------------------------------
+def type_shortcut(qapp, window, key, modifiers=Qt.KeyboardModifier.ControlModifier) -> None:
+    """A shortcut pressed on the keyboard over the listing.
+
+    The listing holds the focus first, because that is where a person is when
+    they press one, and a window answers its shortcuts for the widget inside it
+    that holds the focus.  ``QTest`` sends the key down and up, as fingers do:
+    a hand-made press with the key still counted down from the last one reads
+    as one key held down, and a shortcut does not fire twice for that.
+    """
+    window.table.setFocus()
+    qapp.processEvents()
+    QTest.keyClick(window.table, key, modifiers)
+    qapp.processEvents()
+
+
+def written_shortcuts(window) -> dict:
+    """The Asset menu's items and the shortcut printed beside each."""
+    return {
+        action.text().replace("&", ""): action.shortcut().toString()
+        for action in asset_menu(window)
+    }
+
+
+def test_the_asset_menu_holds_what_a_right_click_offers(five_st, monkeypatch, qapp):
+    """Same items, same words, same order, because they are the same actions."""
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(2, 0)
+    right = menu_of(five_st, five_st.table, row_point(five_st, 2), monkeypatch)
+
+    assert list(right) == ONE
+    assert labels(asset_menu(five_st)) == ONE
+
+
+def test_the_asset_menu_shows_the_listing_items_for_a_run_of_rows(five_st, qapp):
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1, 2)
+
+    assert labels(asset_menu(five_st)) == MANY
+
+
+def test_the_asset_menu_follows_the_selection_without_being_asked(five_st, qapp):
+    """The two halves trade places as the listing is picked over."""
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+    assert labels(asset_menu(five_st)) == ONE
+
+    choose_rows(five_st, 0, 1)
+    assert labels(asset_menu(five_st)) == MANY
+
+    five_st.close_all()
+    assert labels(asset_menu(five_st)) == ONE
+
+
+def test_the_shortcuts_are_written_on_the_items_that_take_them(five_st, qapp):
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+
+    assert written_shortcuts(five_st) == {
+        "Copy KUID": "Ctrl+C",
+        "Copy Asset": "Ctrl+I",
+        "Copy Asset details": "",
+        "Extract as individual CDP...": "Ctrl+X",
+    }
+
+
+def test_the_listing_items_bring_no_shortcuts_of_their_own(five_st, qapp):
+    """Even the item both halves have, which carries its shortcut on one side."""
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1)
+
+    assert written_shortcuts(five_st) == {
+        "Copy KUID list": "",
+        "Copy Asset list": "",
+        "Copy Asset details": "",
+        "Export KUID list...": "",
+        "Export Asset list...": "",
+        "Export Asset details...": "",
+        "Extract as individual CDPs...": "",
+    }
+
+
+def asset_item(window, label: str):
+    """One item of the Asset menu, by the words a person reads."""
+    return next(action for action in asset_menu(window) if action.text().replace("&", "") == label)
+
+
+def test_an_Asset_menu_item_works_on_the_rows_selected(five_st, qapp):
+    """The menu bar asks about the listing the way a right click does."""
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 1, 2)
+
+    asset_item(five_st, "Copy KUID list").trigger()
+
+    assert qapp.clipboard().text() == "<kuid:5699:3200131>,<kuid:303030:10092>"
+
+
+def test_an_Asset_menu_item_of_one_asset_works_on_the_current_row(five_st, qapp):
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(2, 0)
+
+    asset_item(five_st, "Copy Asset").trigger()
+
+    assert qapp.clipboard().text() == "<kuid:303030:10092> Al_trava_2"
+
+
+def test_a_branch_shows_its_own_items_while_the_listing_points_at_one(
+    five_st, monkeypatch, qapp
+):
+    """The Asset menu hides the run's items; a branch's menu must not inherit that.
+
+    So the check is made while the menu is open, which is the only moment a
+    person can see it.
+    """
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+    assert labels(asset_menu(five_st)) == ONE
+
+    on_show: list[list[bool]] = []
+
+    def look_while_open(menu, _at):
+        on_show.append(
+            [action.isVisible() for action in menu.actions() if not action.isSeparator()]
+        )
+
+    monkeypatch.setattr(QMenu, "exec", look_while_open)
+    five_st._tree_menu(branch_point(five_st, branch(five_st, "5st.cdp")))
+
+    assert on_show == [[True] * len(MANY)]
+
+
+def test_the_kuid_shortcut_copies_the_asset_the_listing_points_at(five_st, qapp):
+    """Ctrl+C is the Asset menu's "Copy KUID", shortcuts and all."""
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(3, 0)
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_C)
+
+    assert qapp.clipboard().text() == "<kuid:5699:320014>"
+
+
+def test_the_details_shortcut_copies_that_asset_s_row(five_st, qapp):
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_I)
+
+    assert qapp.clipboard().text().startswith("<kuid:303030:10091>,Al_trava_1,scenery,")
+
+
+def test_the_extract_shortcut_asks_for_the_file_to_write(five_st, qapp, picks, tmp_path):
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+    picks.choose = [str(tmp_path / "one.cdp")]
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_X)
+
+    assert (tmp_path / "one.cdp").exists()
+
+
+def test_the_whole_pack_is_extracted_from_the_File_menu(five_st, qapp, picks, tmp_path):
+    """Ctrl+A belongs with the file, not with one asset picked out of it."""
+    on_screen(five_st, qapp)
+    assert [
+        action.text().replace("&", "")
+        for action in window_menu(five_st, "File").actions()
+        if not action.isSeparator()
+    ] == [
+        "Open file...",
+        "Export as CSV...",
+        "Extract all as CDPs...",
+        "Close all",
+        "Exit",
+    ]
+
+    picks.choose = [str(tmp_path)]
+    type_shortcut(qapp, five_st, Qt.Key.Key_A)
+    wait_for_extraction(five_st, qapp)
+
+    assert len(list(tmp_path.iterdir())) == 5
+
+
+def test_the_shortcuts_of_items_that_are_not_shown_are_quiet(five_st, qapp):
+    """Ctrl+C and Ctrl+I belong to the single asset's items, not to a run.
+
+    The listing has a Ctrl+C of its own, the ordinary one that copies the cells
+    out to a spreadsheet; what must not happen is one asset's command running
+    over a run of rows.
+    """
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0, 1, 2)
+    five_st.status_message("nothing done yet")
+
+    type_shortcut(qapp, five_st, Qt.Key.Key_C)
+
+    assert labels(asset_menu(five_st)) == MANY
+    assert five_st.lbl_status.text() == "nothing done yet"
 
 
 # ---------------------------------------------------------------------------
