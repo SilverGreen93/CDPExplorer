@@ -1,0 +1,642 @@
+"""Tests for the PyQt6 GUI.
+
+They run offscreen - no window appears on anybody's screen - and the dialogs
+that ask for a name, or say something, are answered from the test instead of by
+a person, so nothing can block the run.  Everything here is skipped when PyQt6
+is not installed: the reader, the listings and the command line are tested
+without it.
+
+The window keeps a settings file of its own in a scratch folder, because it
+writes the size it was closed at as soon as it is closed: a test run has no
+business filling in your real ``%APPDATA%\\CDPExplorer``.
+
+The samples of ``test_files`` are only ever read; anything a window writes in a
+test goes into ``tmp_path``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+pytest.importorskip("PyQt6.QtWidgets")
+
+from PyQt6.QtCore import QMimeData, Qt, QUrl  # noqa: E402
+from PyQt6.QtGui import QDropEvent  # noqa: E402
+from PyQt6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QDialogButtonBox,
+    QFileDialog,
+    QMessageBox,
+)
+
+from cdpexplorer import __version__  # noqa: E402
+from cdpexplorer import settings as kept  # noqa: E402
+from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
+from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
+
+SAMPLES = Path(__file__).parent / "test_files"
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """One application for the whole run: Qt lets there be only one."""
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture(autouse=True)
+def settings_folder(monkeypatch, tmp_path_factory):
+    """The folder the program keeps its own files in, moved to a scratch folder."""
+    folder = tmp_path_factory.mktemp("settings")
+    monkeypatch.setattr(kept, "config_dir", lambda: folder)
+    return folder
+
+
+@pytest.fixture
+def window(qapp):
+    win = CdpWindow()
+    yield win
+    win.close()
+
+
+@pytest.fixture
+def five_st(window):
+    """A window with the five-asset sample already opened in it."""
+    window.open_path(str(SAMPLES / "5st.cdp"))
+    return window
+
+
+@pytest.fixture
+def picks(monkeypatch):
+    """The dialogs that ask for a name, answered from a list.
+
+    ``choose`` is the list of answers, in the order the dialogs are asked; a
+    blank stands for a dialog closed without choosing anything.
+    """
+    picker = _Picks()
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(picker.ask_many))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(picker.ask_name))
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", picker.ask_folder)
+    return picker
+
+
+class _Picks:
+    """What the file dialogs were asked, and what they were answered with."""
+
+    def __init__(self) -> None:
+        self.choose: list[str] = []
+        #: one entry per question: which dialog, what it was titled, and what
+        #: it was offering to start from
+        self.asked: list[tuple[str, str, str]] = []
+
+    def _answer(self) -> str:
+        return self.choose.pop(0) if self.choose else ""
+
+    def ask_many(self, parent, title, start, filters="", *args, **kwargs):
+        """The list of files asked for, as the dialog would return them."""
+        self.asked.append(("many", title, str(start)))
+        chosen = self._answer()
+        return ([chosen] if chosen else []), ""
+
+    def ask_name(self, parent, title, start, filters="", *args, **kwargs):
+        self.asked.append(("save", title, str(start)))
+        return self._answer(), ""
+
+    def ask_folder(self, parent, title, start="", *args, **kwargs):
+        self.asked.append(("folder", title, str(start)))
+        return self._answer()
+
+
+@pytest.fixture(autouse=True)
+def said(monkeypatch):
+    """Every message box, written down instead of shown.
+
+    Shown for every test: a box left on screen would sit there waiting for a
+    click that nobody is going to give it.
+    """
+    shown: list[tuple[str, str, str]] = []
+
+    def record(kind):
+        def respond(parent, title, text, *args, **kwargs):
+            shown.append((kind, title, text))
+            return QMessageBox.StandardButton.Ok
+
+        return respond
+
+    for name in ("warning", "information", "critical", "question"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(record(name)))
+    return shown
+
+
+def dropped(window, *paths: str) -> QDropEvent:
+    """A drop of these files, onto the middle of the window.
+
+    The event only borrows the mime data, so it is kept next to the event: an
+    event whose data had gone away takes the interpreter down with it.
+    """
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+    event = QDropEvent(
+        window.rect().center().toPointF(),
+        Qt.DropAction.CopyAction,
+        data,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    event.mime = data
+    return event
+
+
+# ---------------------------------------------------------------------------
+# the window, before anything is opened
+# ---------------------------------------------------------------------------
+def test_the_window_opens_with_an_empty_listing(window):
+    assert window.table.rowCount() == 0
+    assert window.lbl_count.text() == "0 assets."
+    assert "Add a CDP file" in window.lbl_status.text()
+
+
+def test_the_window_calls_itself_by_the_name_a_person_reads(window):
+    assert window.windowTitle() == resources.APP_TITLE
+    assert resources.APP_TITLE.startswith("CDP Explorer ")
+    assert resources.DISPLAY_NAME == "CDP Explorer"
+
+
+def test_the_menus_hold_the_commands_the_old_program_had(window):
+    """Somebody who used the old version should find everything where they left it."""
+    menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
+    assert menus == ["File", "Edit", "Asset", "Help"]
+
+    items = {
+        action.text().replace("&", "")
+        for menu in window.menuBar().actions()
+        for action in menu.menu().actions()
+    }
+    for command in [
+        "Add CDP...",
+        "Export as CSV...",
+        "Close all",
+        "Copy KUID list",
+        "Copy asset list",
+        "Find...",
+        "Settings...",
+        "Copy KUID",
+        "Copy asset info",
+        "Extract as CDP...",
+        "Extract all as CDP...",
+        "About...",
+    ]:
+        assert command in items, command
+
+
+# ---------------------------------------------------------------------------
+# opening a file
+# ---------------------------------------------------------------------------
+def test_opening_a_pack_lists_every_asset_it_holds(five_st):
+    assert five_st.table.rowCount() == 5
+    assert five_st.lbl_count.text() == "5 assets."
+    assert "5 assets from 5st.cdp" in five_st.lbl_status.text()
+
+
+def test_the_columns_hold_what_the_pack_says(five_st):
+    assert five_st.table.item(0, 0).text() == "<kuid:303030:10091>"
+    assert five_st.table.item(0, 1).text() == "Al_trava_1"
+    assert five_st.table.item(0, 2).text() == "scenery"
+    assert five_st.table.item(0, 8).text().endswith("5st.cdp")
+
+
+def test_opening_a_second_pack_adds_to_the_listing(five_st):
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    assert five_st.table.rowCount() == 6
+    assert five_st.lbl_count.text() == "6 assets."
+
+
+def test_a_pack_that_cannot_be_read_says_why_and_lists_nothing(window, said, tmp_path):
+    broken = tmp_path / "not-a-pack.cdp"
+    broken.write_bytes(b"not a chump at all")
+
+    assert not window.open_path(str(broken))
+    assert window.table.rowCount() == 0
+    assert said[0][0] == "warning"
+    assert "not a CDP file" in said[0][2]
+    assert "not-a-pack.cdp" in window.lbl_status.text()
+
+
+def test_a_pack_named_on_the_command_line_is_opened_at_once(qapp):
+    win = CdpWindow([str(SAMPLES / "5st.cdp")])
+    assert win.table.rowCount() == 5
+    win.close()
+
+
+def test_a_pack_that_is_not_there_is_reported_and_the_window_still_opens(qapp, said):
+    win = CdpWindow(["no such pack.cdp"])
+    assert win.table.rowCount() == 0
+    assert said, "the reason still has to be said"
+    win.close()
+
+
+def test_the_add_dialog_offers_cdp_files_first(window, picks):
+    picks.choose = [str(SAMPLES / "5st.cdp")]
+    window.add_files()
+
+    assert window.table.rowCount() == 5
+    assert picks.asked[0][0] == "many"
+
+
+def test_nothing_chosen_in_the_add_dialog_changes_nothing(window, picks):
+    picks.choose = [""]
+    window.add_files()
+    assert window.table.rowCount() == 0
+
+
+def test_a_file_can_be_dropped_on_the_window(window):
+    window.dropEvent(dropped(window, SAMPLES / "5st.cdp"))
+    assert window.table.rowCount() == 5
+
+
+def test_two_files_can_be_dropped_at_once(window):
+    window.dropEvent(dropped(window, SAMPLES / "5st.cdp", SAMPLES / "kuid 393457 13.cdp"))
+    assert window.table.rowCount() == 6
+
+
+def test_dropping_something_that_is_not_a_pack_does_nothing(window, five_st):
+    window.dropEvent(dropped(window, SAMPLES / "5st.csv"))
+    assert five_st.table.rowCount() == 5
+
+
+def test_close_all_empties_the_listing(five_st):
+    five_st.close_all()
+    assert five_st.table.rowCount() == 0
+    assert five_st.lbl_count.text() == "0 assets."
+
+
+# ---------------------------------------------------------------------------
+# sorting, filtering and finding
+# ---------------------------------------------------------------------------
+def test_sorting_a_column_moves_the_whole_row(five_st):
+    five_st.table.sortItems(1)
+    assert five_st.table.item(0, 1).text() == "0wires 0 pylons cat bridge1"
+    assert five_st.table.item(0, 0).text() == "<kuid:5699:3200131>"
+
+
+def test_a_sorted_row_still_knows_which_asset_it_shows(five_st):
+    """Extraction goes by the asset, not by the row, so a sort cannot mix it up."""
+    five_st.table.sortItems(1, Qt.SortOrder.DescendingOrder)
+    top = five_st.table.item(0, 0).text()
+    assert five_st.table.asset_at(0).kuid_text == top == "<kuid:303030:10092>"
+
+
+def test_sorting_the_build_column_sorts_as_the_text_on_screen(five_st):
+    five_st.table.sortItems(4)
+    builds = [five_st.table.item(row, 4).text() for row in range(five_st.table.rowCount())]
+    assert builds == ["1.0", "1.0", "1.3", "1.3", "1.3"]
+
+
+def test_filtering_hides_the_rows_that_do_not_match(five_st):
+    assert five_st.table.set_filter("track") == 3
+    five_st.show_count()
+    assert five_st.lbl_count.text() == "3 of 5 assets."
+
+
+def test_clearing_the_filter_shows_everything_again(five_st):
+    five_st.table.set_filter("nothing matches this")
+    assert five_st.table.set_filter("") == 5
+    five_st.show_count()
+    assert five_st.lbl_count.text() == "5 assets."
+
+
+def test_a_filter_looks_in_every_column(five_st):
+    assert five_st.table.set_filter("5st.cdp") == 5
+    assert five_st.table.set_filter("scenery") == 2
+
+
+def test_finding_selects_the_row_that_matches(five_st):
+    five_st.find_dialog.edit.setText("1w ancor")
+    five_st.find_next()
+    assert five_st.table.current_asset().username == "1w ancor"
+    assert "Found <kuid:5699:223000>" in five_st.lbl_status.text()
+
+
+def test_finding_says_when_nothing_matches(five_st):
+    five_st.find_dialog.edit.setText("no such asset")
+    five_st.find_next()
+    assert "No asset matches" in five_st.lbl_status.text()
+
+
+def test_finding_walks_on_to_the_next_match(five_st):
+    five_st.find_dialog.edit.setText("<kuid:303030")
+    five_st.find_next()
+    first = five_st.table.current_asset().kuid_text
+    five_st.find_next()
+    assert (first, five_st.table.current_asset().kuid_text) == (
+        "<kuid:303030:10091>",
+        "<kuid:303030:10092>",
+    )
+
+
+def test_searching_for_nothing_shows_the_rows_again(five_st):
+    five_st.table.set_filter("track")
+    five_st.find_dialog.find_next.emit("", False)
+    assert not any(five_st.table.isRowHidden(row) for row in range(five_st.table.rowCount()))
+
+
+# ---------------------------------------------------------------------------
+# the clipboard
+# ---------------------------------------------------------------------------
+def test_the_kuid_list_goes_on_the_clipboard(five_st, qapp):
+    five_st.copy_kuid_list()
+    assert qapp.clipboard().text() == (
+        "<kuid:303030:10091>,<kuid:5699:3200131>,<kuid:303030:10092>,"
+        "<kuid:5699:320014>,<kuid:5699:223000>"
+    )
+    assert "Copied the kuid list" in five_st.lbl_status.text()
+
+
+def test_the_asset_list_goes_on_the_clipboard(five_st, qapp):
+    five_st.copy_asset_list()
+    lines = qapp.clipboard().text().splitlines()
+    assert len(lines) == 5
+    assert lines[0] == "<kuid:303030:10091> Al_trava_1"
+
+
+def test_one_asset_can_be_copied_on_its_own(five_st, qapp):
+    five_st.table.setCurrentCell(0, 0)
+
+    five_st.copy_kuid()
+    assert qapp.clipboard().text() == "<kuid:303030:10091>"
+
+    five_st.copy_asset_info()
+    info = qapp.clipboard().text()
+    assert "Username: Al_trava_1" in info
+    assert "Filename:" in info
+
+
+def test_copying_with_nothing_selected_says_so(five_st, qapp):
+    qapp.clipboard().setText("left alone")
+    five_st.copy_kuid()
+    assert qapp.clipboard().text() == "left alone"
+    assert "No asset is selected" in five_st.lbl_status.text()
+
+
+# ---------------------------------------------------------------------------
+# the CSV export
+# ---------------------------------------------------------------------------
+def test_the_listing_is_written_to_the_name_the_dialog_gave(five_st, picks, tmp_path):
+    target = tmp_path / "assets.csv"
+    picks.choose = [str(target)]
+    five_st.export_csv()
+
+    written = target.read_bytes().decode("utf-8")
+    assert written.startswith("KUID,Username,Kind")
+    assert written.count("\r\n") == 6
+    assert "<kuid:303030:10091>" in written
+
+
+def test_the_export_dialog_starts_in_the_folder_of_the_file_that_was_opened(
+    five_st, picks, tmp_path
+):
+    target = tmp_path / "assets.csv"
+    picks.choose = [str(target)]
+    five_st.export_csv()
+
+    which, title, started_at = picks.asked[0]
+    assert (which, title) == ("save", "Export as CSV")
+    assert Path(started_at).parent == SAMPLES
+    assert started_at.endswith("assets.csv")
+
+
+def test_an_export_to_a_folder_that_refuses_the_file_says_so(five_st, picks, said, tmp_path):
+    in_the_way = tmp_path / "in-the-way"
+    in_the_way.mkdir()
+    picks.choose = [str(in_the_way)]
+    five_st.export_csv()
+
+    assert said and said[0][0] == "warning"
+    assert "Could not write" in five_st.lbl_status.text()
+
+
+def test_a_cancelled_export_writes_nothing(five_st, picks, tmp_path):
+    picks.choose = [""]
+    five_st.export_csv()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_exporting_an_empty_listing_says_there_is_nothing_to_export(window, picks, tmp_path):
+    picks.choose = [str(tmp_path / "assets.csv")]
+    window.export_csv()
+    assert not (tmp_path / "assets.csv").exists()
+    assert "nothing to export" in window.lbl_status.text()
+
+
+# ---------------------------------------------------------------------------
+# extracting
+# ---------------------------------------------------------------------------
+def wait_for_extraction(win, qapp) -> None:
+    """Let the worker finish and its signals arrive."""
+    assert win.worker is not None
+    win.worker.wait(10000)
+    qapp.processEvents()
+
+
+def test_extracting_all_writes_one_file_per_asset(five_st, picks, qapp, tmp_path):
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091.cdp",
+        "kuid 303030 10092.cdp",
+        "kuid 5699 223000.cdp",
+        "kuid 5699 3200131.cdp",
+        "kuid 5699 320014.cdp",
+    ]
+    assert "5 saved" in five_st.lbl_status.text()
+    assert five_st.progress.isHidden()
+
+
+def test_the_files_that_went_out_read_back_as_the_assets_that_went_in(
+    five_st, picks, qapp, tmp_path
+):
+    from cdpexplorer.chump import read_assets
+
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    wanted = {asset.kuid_text for asset in five_st.table.assets}
+    written = {asset.kuid_text for path in tmp_path.iterdir() for asset in read_assets(path)}
+    assert written == wanted
+
+
+def test_the_progress_bar_follows_along(five_st, picks, qapp, tmp_path):
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    assert five_st.progress.maximum() == 5
+    wait_for_extraction(five_st, qapp)
+    assert five_st.progress.value() == 5
+
+
+def test_the_name_parts_the_settings_ask_for_are_the_ones_written(
+    five_st, picks, qapp, tmp_path
+):
+    five_st.settings.file_name_parts = ["username", "KUID", kept.PART_NONE]
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert "Al_trava_1 kuid 303030 10091.cdp" in [path.name for path in tmp_path.iterdir()]
+
+
+def test_the_underscores_the_settings_ask_for_are_the_ones_written(
+    five_st, picks, qapp, tmp_path
+):
+    five_st.settings.use_underscores = True
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert "kuid_303030_10091.cdp" in [path.name for path in tmp_path.iterdir()]
+
+
+def test_only_the_selected_rows_are_extracted(five_st, picks, qapp, tmp_path):
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    picks.choose = [str(tmp_path)]
+    five_st.extract_selected()
+    wait_for_extraction(five_st, qapp)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 303030 10091.cdp"]
+
+
+def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):
+    picks.choose = [str(tmp_path)]
+    window.extract_selected()
+    assert window.worker is None
+    assert "No asset is selected" in window.lbl_status.text()
+
+
+def test_extracting_an_empty_listing_says_there_is_nothing(five_st, picks, tmp_path):
+    five_st.close_all()
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    assert five_st.worker is None
+    assert "nothing to extract" in five_st.lbl_status.text()
+
+
+def test_a_cancelled_folder_dialog_starts_nothing(five_st, picks, tmp_path):
+    picks.choose = [""]
+    five_st.extract_all()
+    assert five_st.worker is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_path, said):
+    """A pack listed a moment ago can be deleted before its assets are written."""
+    copy = tmp_path / "copy.cdp"
+    copy.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+    window.open_path(str(copy))
+    copy.unlink()
+
+    out = tmp_path / "out"
+    picks.choose = [str(out)]
+    window.extract_all()
+    wait_for_extraction(window, qapp)
+
+    assert "5 failed" in window.lbl_status.text()
+    assert said and said[-1][0] == "warning"
+    assert "copy.cdp" in said[-1][2]
+    assert not out.exists() or not any(out.iterdir())
+
+
+# ---------------------------------------------------------------------------
+# settings, and what the window remembers
+# ---------------------------------------------------------------------------
+def the_ok_button(dialog: SettingsDialog):
+    for button in dialog.findChildren(QDialogButtonBox):
+        return button.button(QDialogButtonBox.StandardButton.Ok)
+    raise AssertionError("the settings dialog has no OK button")
+
+
+def test_the_settings_dialog_shows_what_a_name_would_look_like(qapp):
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    assert "<b>kuid 474195 10010.cdp</b>" in dialog.preview.text()
+
+    dialog.part_boxes[1].setCurrentText("username")
+    assert "Class 55 090 Deltic" in dialog.preview.text()
+
+    dialog.underscores.setChecked(True)
+    assert "<b>kuid_474195_10010_Class_55_090_Deltic.cdp</b>" in dialog.preview.text()
+
+
+def test_the_settings_dialog_writes_nothing_until_OK_is_pressed(qapp):
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    dialog.underscores.setChecked(True)
+    dialog.reject()
+    assert not kept.settings_file().exists()
+
+
+def test_the_settings_dialog_writes_what_is_on_screen_when_OK_is_pressed(qapp):
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    dialog.underscores.setChecked(True)
+    dialog.policy.setCurrentIndex(dialog.policy.findData("skip"))
+    the_ok_button(dialog).click()
+
+    assert json.loads(kept.settings_file().read_text(encoding="utf-8")) == {
+        "file_name_parts": ["KUID", "(none)", "(none)"],
+        "file_use_underscores": True,
+        "file_use_kuid2": False,
+        "file_save_policy": "skip",
+    }
+
+
+def test_three_blanks_in_the_settings_dialog_still_name_something(qapp):
+    """A name of nothing at all would put an asset in a file called ".cdp"."""
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    for box in dialog.part_boxes:
+        box.setCurrentText("(none)")
+    assert dialog._chosen_parts()[0] != "(none)"
+
+
+def test_the_window_remembers_the_size_it_was_closed_at(qapp):
+    win = CdpWindow()
+    win.resize(640, 400)
+    win.close()
+
+    written = json.loads(kept.settings_file().read_text(encoding="utf-8"))
+    assert written["window_width"] == 640
+    assert written["window_height"] == 400
+
+    again = CdpWindow()
+    assert (again.width(), again.height()) == (640, 400)
+    again.close()
+
+
+def test_the_about_box_names_the_version_that_is_running(five_st, monkeypatch):
+    shown: list[str] = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: shown.append(self.text()) or 1)
+    five_st.show_about()
+    assert __version__ in shown[0]
+    assert resources.DISPLAY_NAME in shown[0]
+
+
+# ---------------------------------------------------------------------------
+# the app's own strings and files
+# ---------------------------------------------------------------------------
+def test_the_icon_is_findable_from_a_source_checkout():
+    assert resources.resource_path(resources.ICON_FILE), "the .ico has to be findable"
+    assert resources.window_icon() is not None
+
+
+def test_the_about_text_names_the_program_and_where_it_lives():
+    from cdpexplorer.gui.about import about_html
+
+    html = about_html()
+    assert resources.DISPLAY_NAME in html
+    assert resources.HOME_URL in html
+    assert __version__ in html

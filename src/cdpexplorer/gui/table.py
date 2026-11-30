@@ -50,6 +50,11 @@ class AssetTable(QTableWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSortingEnabled(True)
+        # Qt starts with an arrow on the first column pointing down, and turning
+        # sorting on sorts by it: a file's assets would arrive backwards before
+        # anybody had clicked anything.  No column is sorted until a header is
+        # clicked, which is when the order stops being the file's.
+        self.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self.setAlternatingRowColors(True)
         self.horizontalHeader().setStretchLastSection(True)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)

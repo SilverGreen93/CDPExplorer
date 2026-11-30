@@ -9,7 +9,7 @@ The three outputs each have a home of their own:
     assets      the assets, one CDP file each, into ``--output`` (default: the
                 folder the pack itself is in)
     --details   the listing as CSV: into the file named, to stdout with no name
-                or ``-``, and skipped with ``none``
+                or ``-``, and left out entirely with the switch off or ``none``
     --kuids     the kuid list, same three answers
 
 so ``CDPExplorerCLI test.cdp --details out.csv --kuids kuids.txt`` leaves stdout
@@ -222,7 +222,7 @@ def _style(args: argparse.Namespace) -> NameStyle:
         wanted = [part.strip() for part in args.name_parts.split(",")]
         bad = [part for part in wanted if part and part not in PART_CHOICES]
         if bad:
-            raise SystemExit(
+            raise ValueError(
                 "Unknown name part " + ", ".join(repr(part) for part in bad)
                 + ". Choose from: " + ", ".join(PART_CHOICES) + "."
             )
