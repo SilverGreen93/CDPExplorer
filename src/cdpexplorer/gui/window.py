@@ -1,4 +1,4 @@
-"""The window: menus down the top, the listing in the middle, a status line below.
+"""The window: menus down the top, a filter box over the listing, a status line below.
 
 The window holds no parsing of its own - :mod:`cdpexplorer.chump` reads a CDP
 file and :mod:`.table` shows what came back.  What lives here is the ordering
@@ -23,6 +23,8 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..asset import Asset
@@ -32,7 +34,7 @@ from ..filenames import NameStyle
 from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
 from .extract import ExtractWorker
-from .find import FindPanel
+from .filter import FilterBar
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
@@ -62,15 +64,18 @@ class CdpWindow(QMainWindow):
         self.settings = Settings()
 
         self.table = AssetTable()
-        self.setCentralWidget(self.table)
+        # the filter box sits right above the listing, so what it holds is
+        # always what the listing below is showing
+        central = QWidget()
+        box = QVBoxLayout(central)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        self.filter_bar = FilterBar(self.table, central)
+        self.filter_bar.refiltered.connect(self.show_count)
+        box.addWidget(self.filter_bar)
+        box.addWidget(self.table)
+        self.setCentralWidget(central)
         self.table.doubleClicked.connect(lambda _: self.extract_selected())
-
-        # the search panel shares the window rather than the listing: it is
-        # docked underneath the table, so the rows stay exactly where they are,
-        # and it is out of sight until asked for
-        self.find_panel = FindPanel(self.table)
-        self.find_panel.reported.connect(self.status_message)
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.find_panel)
 
         self.worker: ExtractWorker | None = None
         self._build_menus()
@@ -99,10 +104,6 @@ class CdpWindow(QMainWindow):
         edit_menu = self.menuBar().addMenu("&Edit")
         self._add(edit_menu, "Copy &KUID list", "Ctrl+K", self.copy_kuid_list)
         self._add(edit_menu, "Copy asset &list", "Ctrl+L", self.copy_asset_list)
-        edit_menu.addSeparator()
-        # the menu only brings the panel up; repeating a search is the panel's
-        # own F3/Shift+F3, which answer only while it is on screen
-        self._add(edit_menu, "&Find...", QKeySequence.StandardKey.Find, self.find_panel.open)
         edit_menu.addSeparator()
         self._add(edit_menu, "Setting&s...", "Ctrl+,", self.open_settings)
 
@@ -336,7 +337,9 @@ class CdpWindow(QMainWindow):
         self.statusBar().showMessage(text, 8000)
 
     def show_count(self) -> None:
-        self.lbl_count.setText(f"{self.table.rowCount()} assets.")
+        shown = sum(1 for row in range(self.table.rowCount()) if not self.table.isRowHidden(row))
+        total = self.table.rowCount()
+        self.lbl_count.setText(f"{shown} of {total} assets." if shown != total else f"{total} assets.")
 
     def _last_folder(self) -> str:
         """The folder of the most recently opened file, or the home folder."""

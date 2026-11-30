@@ -7,10 +7,10 @@ of its asset in the list it came from: :meth:`asset_at` and
 :meth:`selected_assets` go by that number rather than by the row on screen, and
 a sort cannot mix an extract up with the wrong asset.
 
-Searching walks a selection over the rows - :meth:`find_row` and
-:meth:`previous_row` - rather than hiding the ones that do not match, so the
-listing stays exactly as it was and the keys only move what is already on
-screen.
+Filtering hides rows rather than removing them, so the listing stays exactly
+as it was and clearing the filter shows everything again; the filter lives in
+the box above the table (:mod:`.filter`) and this class only remembers and
+re-applies it.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, Q
 
 from ..asset import COLUMNS, Asset
 from ..export import asset_list_text, kuid_list_text
-from ..search import row_matches
 
 __all__ = ["AssetTable"]
 
@@ -63,6 +62,10 @@ class AssetTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         #: every asset on screen, in the order the files listed them
         self.assets: list[Asset] = []
+        #: what the box above the table is filtering by, empty when it is empty
+        self.filter_text = ""
+        #: which column that filter looks in, None for every column at once
+        self.filter_column: int | None = None
 
     # ------------------------------------------------------------------
     # filling it in
@@ -83,7 +86,7 @@ class AssetTable(QTableWidget):
         self._rebuild()
 
     def _rebuild(self) -> None:
-        """Put the rows back from :attr:`assets`."""
+        """Put the rows back from :attr:`assets`, keeping the current filter."""
         self.setSortingEnabled(False)
         self.setRowCount(len(self.assets))
         for row, asset in enumerate(self.assets):
@@ -94,6 +97,7 @@ class AssetTable(QTableWidget):
                     item.setToolTip(value)
                 self.setItem(row, column, item)
         self.setSortingEnabled(True)
+        self.apply_filter()
 
     # ------------------------------------------------------------------
     # what is selected
@@ -120,61 +124,37 @@ class AssetTable(QTableWidget):
         return [asset for index, asset in enumerate(self.assets) if index in rows]
 
     # ------------------------------------------------------------------
-    # searching
+    # filtering
     # ------------------------------------------------------------------
-    def _says(self, row: int, text: str, match_case: bool, whole_word: bool) -> bool:
-        """Whether any cell of ``row`` says ``text``."""
-        values = [
-            (self.item(row, column) or QTableWidgetItem()).text()
-            for column in range(self.columnCount())
-        ]
-        return row_matches(values, text, match_case=match_case, whole_word=whole_word)
+    def set_filter(self, text: str, column: int | None = None) -> int:
+        """Show only the rows saying ``text``; returns how many do.
 
-    def find_row(
-        self,
-        text: str,
-        *,
-        match_case: bool = False,
-        whole_word: bool = False,
-        after: int = -1,
-    ) -> int:
-        """The next row after ``after`` saying ``text``, or -1 when none does.
-
-        A search that finds nothing past that point starts again at the top of
-        the listing, which is what pressing the same key over and over comes to
-        mean: the rows are gone round in a ring, and the bottom is not a wall.
+        ``column`` is the one column to look in, or None to look in every
+        column at once.  The table remembers both, so a sort or a newly
+        opened file leaves the listing filtered exactly as it was.
         """
-        if not text or not self.rowCount():
-            return -1
-        for offset in range(1, self.rowCount() + 1):
-            row = (after + offset) % self.rowCount()
-            if self._says(row, text, match_case, whole_word):
-                return row
-        return -1
+        self.filter_text = text
+        self.filter_column = column
+        self.apply_filter()
+        return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
-    def previous_row(
-        self,
-        text: str,
-        *,
-        match_case: bool = False,
-        whole_word: bool = False,
-        before: int = -1,
-    ) -> int:
-        """The last row before ``before`` saying ``text``, or -1 when none does.
-
-        The same ring as :meth:`find_row`, gone round the other way: a search
-        that finds nothing before that point takes the last row of the listing,
-        so the key can be pressed again and again without stopping at the top.
-        Nothing selected (``before`` of -1) starts from the very bottom.
-        """
-        if not text or not self.rowCount():
-            return -1
-        start = before if before >= 0 else self.rowCount()
-        for offset in range(1, self.rowCount() + 1):
-            row = (start - offset) % self.rowCount()
-            if self._says(row, text, match_case, whole_word):
-                return row
-        return -1
+    def apply_filter(self) -> None:
+        """Hide the rows the remembered filter does not match; empty shows all."""
+        needle = self.filter_text.casefold()
+        columns = (
+            range(self.columnCount())
+            if self.filter_column is None or not 0 <= self.filter_column < self.columnCount()
+            else [self.filter_column]
+        )
+        for row in range(self.rowCount()):
+            if not needle:
+                self.setRowHidden(row, False)
+                continue
+            shown = any(
+                needle in (self.item(row, column) or QTableWidgetItem()).text().casefold()
+                for column in columns
+            )
+            self.setRowHidden(row, not shown)
 
     # ------------------------------------------------------------------
     # the clipboard
