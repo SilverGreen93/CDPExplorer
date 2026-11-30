@@ -38,6 +38,19 @@ __all__ = ["AssetTable"]
 _ASSET_INDEX = Qt.ItemDataRole.UserRole
 
 
+#: the extra width the auto-fit columns ask for beyond their text
+#:
+#: ``ResizeToContents`` sizes a column to the delegate's own size hint, but
+#: the delegate then draws with wider margins than that hint counted on, and
+#: at fractional DPI scaling (125% and up) the text lands a pixel or two past
+#: the room left and gets cut with "...".  A few spare pixels on each auto-fit
+#: column keep the whole text on screen.
+_FIT_SLACK = 16
+
+#: which columns take that slack: the ones in ``ResizeToContents`` mode
+_AUTO_FIT = (COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION)
+
+
 class _NameItem(QTableWidgetItem):
     """A cell that sorts as text and never as a number.
 
@@ -72,7 +85,7 @@ class AssetTable(QTableWidget):
         # widest text they hold and keep that width as the listing changes
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column in (COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION):
+        for column in _AUTO_FIT:
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         #: every asset on screen, in the order the files listed them
         self.assets: list[Asset] = []
@@ -80,6 +93,20 @@ class AssetTable(QTableWidget):
         self.filter_text = ""
         #: which column that filter looks in, None for every column at once
         self.filter_column: int | None = None
+
+    def sizeHintForColumn(self, column: int) -> int:
+        """The width an auto-fit column asks the header for.
+
+        Qt's own hint is the text plus its own margins, which the delegate's
+        drawing does not quite leave room for once the display scales past
+        100% - the text lands a pixel over the line and comes back "...".
+        The auto-fit columns ask for :data:`_FIT_SLACK` more; the draggable
+        ones keep Qt's answer.
+        """
+        hint = super().sizeHintForColumn(column)
+        if hint >= 0 and column in _AUTO_FIT:
+            return hint + _FIT_SLACK
+        return hint
 
     # ------------------------------------------------------------------
     # filling it in

@@ -301,6 +301,20 @@ def test_an_auto_fit_column_grows_for_the_text_it_holds(five_st):
     assert five_st.table.columnWidth(COLUMNS.index("KUID")) > 100
 
 
+def test_an_auto_fit_column_leaves_room_beyond_the_widest_text(five_st):
+    """The delegate draws wider than Qt's plain hint, so the fit adds slack.
+
+    Without it the longest text lands a pixel past the column at 125% and
+    more scaling and comes back "...".
+    """
+    column = COLUMNS.index("KUID")
+    widest = max(
+        five_st.table.fontMetrics().horizontalAdvance(five_st.table.item(row, column).text())
+        for row in range(five_st.table.rowCount())
+    )
+    assert five_st.table.columnWidth(column) >= widest + 16
+
+
 def test_a_sorted_row_still_knows_which_asset_it_shows(five_st):
     """Extraction goes by the asset, not by the row, so a sort cannot mix it up."""
     five_st.table.sortItems(1, Qt.SortOrder.DescendingOrder)
