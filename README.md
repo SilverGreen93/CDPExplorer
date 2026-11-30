@@ -156,10 +156,13 @@ menu item asks for it.
   CDP..., which asks for one file to write. On several rows - or on a file's
   branch in the tree, or on the root, which means every opened file - it is the
   listing's menu: the same three copies for the whole group, then Export KUID
-  list and Export Asset list to a `.txt` you name, Export Asset details to a
-  `.csv` with a header row, and Extract as individual CDPs... to a folder. The
-  exports are not on the Asset menu, because they ask about a run of rows and
-  only a click can point at one.
+  list... and Export Asset list... to a `.txt` you name, Export Asset details...
+  to a `.csv` with a header row, and Extract as individual CDPs... to a folder.
+  The tree answers a right click at its root, at a file and at an asset's kuid;
+  the folders and files listed under a kuid are part of an asset rather than
+  assets of their own, so they bring up nothing. The exports are not on the
+  Asset menu, because they ask about a run of rows and only a click can point
+  at one.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
@@ -227,7 +230,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         343 tests
+tests/                         345 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

@@ -483,12 +483,18 @@ class CdpWindow(QMainWindow):
         self._show_menu(self._asked_about(), self.table.viewport().mapToGlobal(where))
 
     def _tree_menu(self, where: QPoint) -> None:
-        """Right click on the tree: the menu of that branch's assets."""
+        """Right click on the tree: the menu of the branch under the cursor.
+
+        Nothing is selected and nothing is shown when the branch stands for no
+        asset of its own, which is what a click on one of an asset's files or
+        folders amounts to.
+        """
         item = self.file_tree.itemAt(where)
-        if item is None:
+        assets = self._assets_under(item) if item is not None else []
+        if not assets:
             return
         self.file_tree.setCurrentItem(item)
-        self._show_menu(self._assets_under(item), self.file_tree.viewport().mapToGlobal(where))
+        self._show_menu(assets, self.file_tree.viewport().mapToGlobal(where))
 
     def _asked_about(self) -> list[Asset]:
         """What a right click in the listing asked about.
@@ -505,22 +511,20 @@ class CdpWindow(QMainWindow):
         return [current] if current is not None else chosen
 
     def _assets_under(self, item) -> list[Asset]:
-        """The listing rows a branch of the tree stands for.
+        """The listing rows a branch stands for, or nothing when it stands for none.
 
-        The root is every file in the tree, a file branch is that file's
-        assets, and anything under a file - a kuid, a folder, one file inside
-        an asset - is the one asset that branch hangs under.
+        Three branches answer: the root is every opened file, a file branch is
+        that file's assets, and a kuid branch is that one asset.  What hangs
+        under a kuid - the folders and files the asset carries - is part of an
+        asset and never an asset of its own, so there is nothing to copy or
+        write about one of them alone, and an empty answer says "no menu here".
         """
-        tree = self.file_tree
-        if item is tree.topLevelItem(0):
+        if item is self.file_tree.topLevelItem(0):
             return self.table.assets
         source = item.data(0, FILE_SOURCE_ROLE)
         if source is not None:
             return self._assets_from_file(item)
-        owner = item
-        while owner.parent() is not None and owner.parent().data(0, FILE_SOURCE_ROLE) is None:
-            owner = owner.parent()
-        kuid = owner.data(0, ASSET_KUID_ROLE)
+        kuid = item.data(0, ASSET_KUID_ROLE)
         if kuid is None:
             return []
         row = self.table.row_for_kuid(str(kuid))

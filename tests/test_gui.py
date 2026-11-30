@@ -1164,6 +1164,17 @@ def menu_of(window, widget, point, monkeypatch) -> dict:
     return {action.text(): action for action in shown[0].actions() if not action.isSeparator()}
 
 
+def no_menu_at(window, widget, point, monkeypatch) -> None:
+    """Says that a right click at ``point`` brings up nothing at all."""
+    shown: list[QMenu] = []
+    monkeypatch.setattr(QMenu, "exec", lambda menu, _at: shown.append(menu))
+    if widget is window.file_tree:
+        window._tree_menu(point)
+    else:
+        window._table_menu(point)
+    assert shown == []
+
+
 def press(items: dict, label: str) -> None:
     """The item called ``label``, pressed."""
     items[label].trigger()
@@ -1204,10 +1215,8 @@ def test_a_right_click_leaves_a_run_of_selected_rows_selected(two_packs, monkeyp
 
 def test_a_right_click_below_the_rows_brings_nothing_up(five_st, monkeypatch, qapp):
     on_screen(five_st, qapp)
-    shown: list[QMenu] = []
-    monkeypatch.setattr(QMenu, "exec", lambda menu, _at: shown.append(menu))
-    five_st._table_menu(QPoint(five_st.table.viewport().width() - 2, five_st.table.viewport().height() - 2))
-    assert shown == []
+    below = QPoint(five_st.table.viewport().width() - 2, five_st.table.viewport().height() - 2)
+    no_menu_at(five_st, five_st.table, below, monkeypatch)
 
 
 def test_the_menu_of_one_row_copies_that_kuid(five_st, monkeypatch, qapp):
@@ -1374,22 +1383,30 @@ def test_an_asset_branch_offers_that_asset_s_items(two_packs, monkeypatch, qapp)
     assert qapp.clipboard().text() == "<kuid:393457:13>"
 
 
-def test_a_folder_inside_an_asset_works_on_that_asset(two_packs, monkeypatch, qapp):
+def test_a_folder_inside_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
     on_screen(two_packs, qapp)
     shadow = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0)
     assert shadow.text(0) == "lxd2_shadow"
-    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
-    press(items, "Copy Asset")
-    assert qapp.clipboard().text() == "<kuid:393457:13> wozek lxd2 268"
+    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
 
 
-def test_one_file_of_an_asset_works_on_that_asset(two_packs, monkeypatch, qapp):
+def test_one_file_of_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
+    """A texture is part of an asset, never an asset of its own."""
     on_screen(two_packs, qapp)
     texture = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0).child(1)
     assert texture.text(0) == "black.texture.txt"
-    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    press(items, "Copy KUID")
-    assert qapp.clipboard().text() == "<kuid:393457:13>"
+    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+
+
+def test_a_click_on_an_asset_file_leaves_the_selection_where_it_was(
+    two_packs, monkeypatch, qapp
+):
+    """Nothing was asked, so nothing on screen moves either."""
+    on_screen(two_packs, qapp)
+    two_packs.file_tree.setCurrentItem(branch(two_packs, "5st.cdp"))
+    texture = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0).child(1)
+    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    assert two_packs.file_tree.currentItem().text(0) == "5st.cdp"
 
 
 def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
