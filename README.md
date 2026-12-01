@@ -22,7 +22,7 @@ Features:
 - Exports the listing, or the rows you picked out of it, as CSV
 - Comes as a window and as a command line, both doing the same thing
 
-![CDP Explorer screenshot](screenshot.png)
+![CDP Explorer screenshot](assets/screenshot.png)
 
 ## Getting Started
 
