@@ -776,6 +776,21 @@ def test_every_column_can_be_resized_by_hand(five_st):
         assert mode == QHeaderView.ResizeMode.Interactive, name
 
 
+def test_a_long_region_does_not_widen_the_column(five_st):
+    """Region is sized by the person looking, not by the longest answer.
+
+    Like Era, it keeps the width a header starts with: one asset filed under a
+    long region should not push the columns after it out of the window.
+    """
+    column = COLUMNS.index("Region")
+    width = five_st.table.columnWidth(column)
+    assert width == five_st.table.horizontalHeader().defaultSectionSize()
+    assets = read_assets(SAMPLES / "5kuids.cdp")
+    assets[0].category_region = "a region name much longer than the others"
+    five_st.table.set_assets(assets)
+    assert five_st.table.columnWidth(column) == width
+
+
 def test_a_column_a_person_moved_keeps_that_width(five_st):
     """The widths are worked out as the listing arrives, not every time after.
 

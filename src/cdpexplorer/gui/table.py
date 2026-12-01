@@ -34,7 +34,6 @@ from ..asset import (
     COL_CLASS,
     COL_KIND,
     COL_KUID,
-    COL_REGION,
     COL_USERNAME,
 )
 from ..export import asset_list_text, kuid_list_text
@@ -55,8 +54,11 @@ _ASSET_INDEX = Qt.ItemDataRole.UserRole
 _FIT_SLACK = 16
 
 #: which columns take that slack, and which :meth:`AssetTable.snap_columns`
-#: sizes to their text as the listing is filled in
-_AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION)
+#: sizes to their text as the listing is filled in.  Era and Region are not in
+#: here: what those two hold is a short word at most, and one long answer in a
+#: big listing should not push the columns after it off the screen, so they keep
+#: the width the header starts with until somebody drags them.
+_AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD)
 
 
 class _NameItem(QTableWidgetItem):

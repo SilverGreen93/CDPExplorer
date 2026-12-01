@@ -225,14 +225,14 @@ menu item asks for it.
   overflowed id a broken kuid carries - shows as `Auran`. The format of that
   file, which is the one Trainz uses for the same table, is in
   [tdx-format.md](tdx-format.md).
-- KUID, Username, Author, Kind, Class, Build and Region are sized to their
+- KUID, Username, Author, Kind, Class and Build are sized to their
   widest entry as a listing is filled in, and every column - those included -
   can then be dragged to a width of its own and keeps it: only the next listing
   sizes them again, so opening another pack or an author number turning into a
-  name moves them, while a sort or a filter leaves them as they were. Era takes
-  its width from you alone, and Description soaks up whatever width is left
-  over. The grid has no Filename column. `Export Asset details...` and
-  `Copy Asset details` add one when the
+  name moves them, while a sort or a filter leaves them as they were. Era and
+  Region take their width from you alone, and Description soaks up whatever
+  width is left over. The grid has no Filename column.
+  `Export Asset details...` and `Copy Asset details` add one when the
   rows they were given came from more than one pack, and leave it out when they
   all came from one, where it would say the same thing on every line - the
   decision is made by the rows, whichever menu asked for them, and the rows the
@@ -367,7 +367,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         557 tests
+tests/                         558 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
