@@ -203,6 +203,10 @@ class CdpWindow(QMainWindow):
         else:
             self.status_message("Add a CDP file, or drop one here.")
 
+        # the one question that is asked rather than defaulted, and asked before
+        # anything can be read: it decides whether opening a pack may ask Auran
+        self._ask_about_author_names()
+
         if paths:
             self.open_paths(paths)
 
@@ -1134,6 +1138,36 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     # who made what: asking Auran for the account names
     # ------------------------------------------------------------------
+    def _ask_about_author_names(self) -> None:
+        """Ask, once, whether this program may ask Auran whose ids these are.
+
+        Only a settings file that says nothing about the setting brings the box up:
+        no file at all, an empty one, or one written by a build that had no such
+        setting.  The answer - either one, and closing the box counts as no - is
+        written down there and then, so the question is asked once and the box
+        never comes back by itself.  It is asked here, before the files named on
+        the command line are read, because a pack opened straight away is a pack
+        whose ids could otherwise be asked about before anybody was asked.
+        """
+        if self.settings.remembers("resolve_authors"):
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Privacy notice")
+        box.setText(
+            "This application can connect to Auran's servers to resolve numerical "
+            "user IDs to Author usernames.\n\n"
+            "In this process, no data is sent to Auran except for the user IDs "
+            "found in the opened files, anonymously.\n\n"
+            "The user IDs are locally cached, so the query is done only the first "
+            "time a missing user ID is encountered.\n\n"
+            "Do you agree to turn this feature on?\n"
+            "This setting can be changed later from Edit -> Settings)"
+        )
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        self.settings.resolve_authors = box.exec() == QMessageBox.StandardButton.Yes
+
     def _name_assets(self, assets: list[Asset]) -> None:
         """Give a file's assets any author name the cache already knows.
 

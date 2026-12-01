@@ -56,19 +56,31 @@ def test_every_known_setting_has_a_default(where):
     assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
-    assert settings.resolve_authors is True, "the one tick that starts open"
+    assert settings.resolve_authors is False, "nothing is asked before anybody agrees"
 
 
-def test_the_first_run_asks_and_a_person_can_stop_it(where):
-    """The names are looked up from the first run, until somebody says otherwise."""
+def test_a_default_is_not_a_decision(where):
+    """``remembers`` tells a settled setting from one only read off the defaults.
+
+    The first run asks about the author names and writes the answer; a second run
+    has nothing to ask, and it does not matter which way the answer went.
+    """
     settings = Settings(where)
-    assert settings.resolve_authors is True
+    assert not settings.remembers("resolve_authors")
+    assert not settings.remembers("file_use_underscores")
+
+    settings.resolve_authors = False
+    assert settings.remembers("resolve_authors"), "a no is an answer like any other"
+    assert Settings(where).remembers("resolve_authors")
+
+
+def test_the_author_lookup_is_remembered_whichever_way_it_went(where):
+    settings = Settings(where)
+    settings.resolve_authors = True
+    assert Settings(where).resolve_authors is True
 
     settings.resolve_authors = False
     assert Settings(where).resolve_authors is False
-
-    settings.resolve_authors = True
-    assert Settings(where).resolve_authors is True
 
 
 @pytest.mark.parametrize(

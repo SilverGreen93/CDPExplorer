@@ -216,9 +216,10 @@ menu item asks for it.
   become the account names behind them - `VVMM` instead of `#474195` - asked from
   Auran one id at a time in the background and remembered in `local_assets.tdx`
   next to the settings file so the same account is never asked about twice. That
-  asking is on from the first run, since a column of nothing but numbers looks
-  broken, and `Resolve Author IDs to account names` in Settings... is the tick
-  that closes it off. An id the server has no account for keeps its number. Four
+  asking starts closed: the first run is asked whether it may happen at all, with
+  *Yes* and *No*, and `Resolve Author IDs to account names` in Settings... is the
+  tick that changes the answer afterwards. An id the server has no account for
+  keeps its number. Four
   ids need no asking whatever the setting says, because they were never accounts:
   `#0` is an asset with nobody written after it and shows as
   `-`, `#-2` is Trainz's own word for a maker it does not know and shows as
@@ -309,13 +310,12 @@ menu item asks for it.
   settings file, so an account once looked up is never asked about again. The box
   says how many names that file holds, and *Clear the cache* empties it: the
   button only promises, and the file is deleted when OK is pressed, like
-  everything else in the box. This is the one tick that is on before anybody
-  touches it: on a first run the names are looked up by themselves, and closing
-  it is what makes no request at all and leaves every author a number until the
-  tick is opened again. The asking never takes the bar
-  or *Cancel* in the status line: reading packs and extracting assets stay the
-  two jobs you might want to stop, and the names wait for the status line to be
-  free before saying anything.
+  everything else in the box. A first run is asked the same question up front,
+  before any file is read: a box that says the program can connect to Auran's
+  servers to turn numerical user ids into account names, that nothing but the
+  user ids found in the opened files is sent and that it is sent anonymously, and
+  that the ids are cached locally so a query is made only the first time an id is
+  met.
 - A file that is already in the folder being extracted into is asked about when
   it is met, rather than settled by a setting beforehand. *Already exists* says
   *"kuid 303030 10091.cdp already exists. Overwrite it?"* with Yes and No, and
@@ -370,7 +370,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         558 tests
+tests/                         564 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

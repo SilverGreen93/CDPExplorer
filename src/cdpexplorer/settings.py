@@ -47,11 +47,10 @@ _DEFAULTS = {
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
     # ask Auran what account each author id belongs to, and remember the answers
-    # in local_assets.tdx; the one setting that starts open, because the Author
-    # column is there to be read and a first run that shows only numbers looks
-    # broken.  A person who would rather nothing was asked closes it, and that is
-    # remembered like everything else
-    "resolve_authors": True,
+    # in local_assets.tdx; off until the first run is asked and answers, which is
+    # what turns it on the first time.  It stays off for anybody who says no, and
+    # for anybody whose settings file never recorded an answer
+    "resolve_authors": False,
     # the main window's size, so it opens as big as it was left: the size it
     # had when it was not maximized, whichever way it was closed
     "window_width": 0,
@@ -99,6 +98,16 @@ class Settings:
         if as_ is None or _answers_for(value, as_):
             return value
         return _DEFAULTS.get(name, default)
+
+    def remembers(self, name: str) -> bool:
+        """Does the file say anything about ``name``, whatever the value?
+
+        A default is not a decision.  This is how the window tells a setting
+        somebody settled - in the settings box, or by answering a question - from
+        one it has only ever read out of the defaults, which is the difference
+        between a first run and a second one.
+        """
+        return name in self._values
 
     def set(self, name: str, value) -> None:
         """Remember ``value`` for ``name``, and write the file.

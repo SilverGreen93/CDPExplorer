@@ -99,13 +99,15 @@ def qapp():
 def settings_folder(monkeypatch, tmp_path_factory):
     """The folder the program keeps its own files in, moved to a scratch folder.
 
-    The author lookup is also closed for the run: it is the one setting that
-    starts open, and a test that opens a pack has no business asking Auran
-    anything.  The tests about names turn it back on themselves, and the default
-    is what tests/test_settings.py pins down.
+    Two things come with it.  The box a first run asks about the author names is
+    switched off: a box that waits for a button waits forever in a test run, and
+    the tests about that box put the window's own question back.  And the author
+    lookup is closed, so that no test that opens a pack asks Auran anything - the
+    tests about names answer the page from a dict instead.
     """
     folder = tmp_path_factory.mktemp("settings")
     monkeypatch.setattr(kept, "config_dir", lambda: folder)
+    monkeypatch.setattr(CdpWindow, "_ask_about_author_names", lambda win: None)
     monkeypatch.setitem(kept._DEFAULTS, "resolve_authors", False)
     return folder
 
@@ -3146,6 +3148,103 @@ def test_the_settings_dialog_lists_the_placeholders_it_understands(qapp):
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
     for placeholder in ("$kuid", "$username", "$build"):
         assert placeholder in dialog.placeholders.text()
+
+
+# ---------------------------------------------------------------------------
+# the one question a first run asks
+# ---------------------------------------------------------------------------
+#: the window's own question, as it is before the settings fixture switches it
+#: off for the rest of the run
+_ASK_AT_FIRST_RUN = CdpWindow._ask_about_author_names
+
+
+class _Consent:
+    """What the first-run box was asked, and which button was pressed."""
+
+    def __init__(self) -> None:
+        #: the buttons pressed, in the order the boxes were asked
+        self.press: list[BUTTONS] = []
+        #: one entry per box: its title and what it said
+        self.asked: list[tuple[str, str]] = []
+
+    def press_box(self, box) -> BUTTONS:
+        self.asked.append((box.windowTitle(), box.text()))
+        return self.press.pop(0) if self.press else BUTTONS.No
+
+
+@pytest.fixture
+def consent(monkeypatch):
+    """The first-run box, put back and answered from ``press``.
+
+    Every other test has the box switched off at the window, because a box that
+    waits for a button waits forever in a test run; these ones put the window's
+    own question back and press what ``press`` holds.  With nothing left in the
+    list the box is answered No, which is the answer that keeps the feature off.
+    """
+    answers = _Consent()
+    monkeypatch.setattr(CdpWindow, "_ask_about_author_names", _ASK_AT_FIRST_RUN)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: answers.press_box(box))
+    return answers
+
+
+def test_a_first_run_asks_about_the_author_names(consent, qapp):
+    """The box says what goes to Auran, what is cached, and where to change one's mind."""
+    consent.press = [BUTTONS.Yes]
+    CdpWindow().close()
+
+    title, text = consent.asked[0]
+    assert title == "Privacy notice"
+    for phrase in ("Auran", "user IDs", "locally cached", "Edit -> Settings"):
+        assert phrase in text, phrase
+    assert "Do you agree to turn this feature on?" in text
+
+
+def test_nothing_is_asked_of_a_second_run(consent, qapp):
+    """A settings file that holds an answer needs no box, either way it went."""
+    CdpWindow().close()  # the box, unanswered, is a No
+    assert len(consent.asked) == 1
+    written = json.loads(kept.settings_file().read_text(encoding="utf-8"))
+    assert written["resolve_authors"] is False
+
+    second = CdpWindow()
+    second.close()
+    assert len(consent.asked) == 1, "asked once, and the answer kept"
+    assert second.settings.resolve_authors is False
+
+
+def test_saying_yes_turns_the_lookup_on(consent, qapp):
+    consent.press = [BUTTONS.Yes]
+    window = CdpWindow()
+    window.close()
+
+    written = json.loads(kept.settings_file().read_text(encoding="utf-8"))
+    assert written["resolve_authors"] is True
+    assert kept.Settings().resolve_authors is True
+    assert kept.Settings().remembers("resolve_authors")
+
+
+def test_closing_the_box_without_answering_is_a_no(consent, qapp):
+    """The button already picked is the safe one."""
+    window = CdpWindow()
+    window.close()
+
+    assert window.settings.resolve_authors is False
+    assert not window.author_worker, "nothing is asking for a pack nobody agreed to"
+
+
+def test_the_answer_is_in_before_the_handed_files_are_read(consent, qapp, monkeypatch):
+    """A file named on the command line is opened after the question is settled."""
+    consent.press = [BUTTONS.No]
+    answers_at_the_time: list[bool] = []
+
+    def hold_on(win, _paths):
+        answers_at_the_time.append(win.settings.resolve_authors)
+
+    monkeypatch.setattr(CdpWindow, "open_paths", hold_on)
+    window = CdpWindow([str(SAMPLES / "5kuids.cdp")])
+    window.close()
+
+    assert answers_at_the_time == [False], "asked before anything can be asked of Auran"
 
 
 # ---------------------------------------------------------------------------
