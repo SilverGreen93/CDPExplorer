@@ -180,9 +180,10 @@ menu item asks for it.
   a file and at an asset's kuid - and a file branch or the root always brings up
   the listing's items, exports and Extract as individual CDPs... to a folder
   included, whether the pack holds one asset or fifty, since it is the file being
-  asked about and not a row. A kuid branch is one asset and gets that asset's
-  items. The folders and files listed under a kuid are part of an asset rather
-  than assets of their own, so they bring up nothing.
+  asked about and not a row. A file's branch adds Remove after a line, the one
+  item that is not an asset command. A kuid branch is one asset and gets that
+  asset's items. The folders and files listed under a kuid are part of an asset
+  rather than assets of their own, so they bring up nothing.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
@@ -199,7 +200,13 @@ menu item asks for it.
   rebuilt to match, and a pack you open after picking one is shown whole. And
   the listing answers back: double-click a row and the tree unfolds that
   asset's branch, folders and all, with the branch picked out.
-- "Filter files:" above the tree hides the branches its text does not name -
+- A file's own branch has one item the rest do not, below a line at the end of
+  its menu: *Remove*, which takes that pack off the listing - its rows out of
+  the grid, its branch and everything under it out of the tree. The file on
+  disk is left exactly where it is, so *Open file...* puts every row back; it
+  is the listing that forgets the pack, not the disk. Removing the pack the
+  listing was narrowed to shows the rest again, and a filter typed in the box
+  above the listing stays as it was written.- "Filter files:" above the tree hides the branches its text does not name -
   a file, a kuid, a folder or one file inside an asset - and opens the branch
   down to whatever it does name, so a match is never shut away. Clearing it
   brings the branches back as they were opened before, and a file opened
@@ -256,7 +263,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         390 tests
+tests/                         397 tests
 tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

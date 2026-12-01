@@ -1324,6 +1324,9 @@ class ContextMenu(dict):
         #: whether the click asked about them as a pack, which is what a file
         #: branch says whatever the pack holds, and an extraction answers to
         self.as_group = as_group
+        #: every item in the order the menu shows it, separators included, for a
+        #: test that cares where an item sits and not only what it is called
+        self.order = list(menu.actions())
 
 
 def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
@@ -1572,7 +1575,8 @@ def test_the_menu_of_several_assets_extracts_each_to_the_folder_chosen(
 def test_a_file_branch_offers_the_listing_s_items(two_packs, monkeypatch, qapp):
     on_screen(two_packs, qapp)
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5kuids.cdp")), monkeypatch)
-    assert list(items) == MANY
+    # the listing's items, plus the one item only a file's own branch has
+    assert list(items) == MANY + ["Remove"]
 
 
 def test_a_file_branch_works_on_that_file_s_assets_only(
@@ -1599,7 +1603,7 @@ def test_a_file_branch_offers_the_listing_s_items_whatever_it_holds(
     one_asset = branch(two_packs, "wozek lxd2.cdp")
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, one_asset), monkeypatch)
 
-    assert list(items) == MANY
+    assert list(items) == MANY + ["Remove"]
     assert items.as_group
 
     press(items, "Copy KUID list")
@@ -1705,6 +1709,111 @@ def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
     press(items, "Copy KUID")
     assert qapp.clipboard().text() == "<kuid:393457:13>"
+
+
+# ---------------------------------------------------------------------------
+# taking one opened file off the listing
+# ---------------------------------------------------------------------------
+def remove_branch(window, name: str, monkeypatch, qapp) -> None:
+    """Right click a file's own branch and answer it with Remove."""
+    on_screen(window, qapp)
+    items = menu_of(window, window.file_tree, branch_point(window, branch(window, name)), monkeypatch)
+    press(items, "Remove")
+
+
+def test_removing_a_file_takes_its_rows_and_its_branch(two_packs, monkeypatch, qapp):
+    """One pack goes; what the other pack holds stays exactly where it was."""
+    remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
+
+    assert two_packs.table.rowCount() == 1
+    assert two_packs.table.item(0, 0).text() == "<kuid:393457:13>"
+    root = two_packs.file_tree.topLevelItem(0)
+    assert [text_of(root.child(row)) for row in range(root.childCount())] == ["wozek lxd2.cdp"]
+    assert two_packs.lbl_count.text() == "1 assets."
+    assert two_packs.lbl_status.text() == "Removed 5kuids.cdp: 5 assets off the listing."
+
+
+def test_removing_a_file_leaves_the_file_on_disk_to_be_opened_again(
+    two_packs, monkeypatch, qapp
+):
+    """This is about the listing: the pack itself is not touched.
+
+    Opening it again brings every row back, which is the whole point of taking a
+    pack off a long listing to look at one thing.
+    """
+    remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
+    assert two_packs.table.rowCount() == 1
+
+    assert two_packs.open_path(str(SAMPLES / "5kuids.cdp"))
+    assert two_packs.lbl_count.text() == "6 assets."
+    root = two_packs.file_tree.topLevelItem(0)
+    assert root.childCount() == 2
+
+
+def test_removing_the_file_the_listing_is_narrowed_to_shows_the_rest(
+    two_packs, monkeypatch, qapp
+):
+    """A listing cannot stay narrowed to a pack that has just gone."""
+    on_screen(two_packs, qapp)
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+
+    remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
+
+    assert two_packs.table.file_filter == ""
+    assert two_packs.lbl_count.text() == "1 assets."
+
+
+def test_a_filter_written_over_the_listing_survives_a_removal(two_packs, monkeypatch, qapp):
+    """The box above the listing keeps what it holds, as it does for Open."""
+    on_screen(two_packs, qapp)
+    two_packs.filter_bar.filter_field.setText("track")
+    assert two_packs.lbl_count.text() == "3 of 6 assets."
+
+    remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
+
+    assert two_packs.filter_bar.filter_field.text() == "track"
+    assert two_packs.lbl_count.text() == "0 of 1 assets."
+
+
+def test_removing_the_last_file_leaves_an_empty_listing(two_packs, monkeypatch, qapp):
+    """Every branch goes the same way, one at a time or all at once."""
+    remove_branch(two_packs, "wozek lxd2.cdp", monkeypatch, qapp)
+    remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
+
+    assert two_packs.table.rowCount() == 0
+    assert two_packs.lbl_count.text() == "0 assets."
+    assert two_packs.file_tree.topLevelItem(0).childCount() == 0
+
+
+def test_remove_sits_after_a_line_at_the_end_of_a_file_branch_s_menu(
+    two_packs, monkeypatch, qapp
+):
+    """The asset commands first, a line, then Remove: it is not one of them."""
+    on_screen(two_packs, qapp)
+    items = menu_of(
+        two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5kuids.cdp")), monkeypatch
+    )
+
+    order = items.order
+    assert order[-1].text() == "&Remove"
+    assert order[-2].isSeparator()
+    assert labels([action for action in order[:-2] if not action.isSeparator()]) == MANY
+
+
+def test_only_a_file_branch_offers_remove(two_packs, monkeypatch, qapp):
+    """The root, a kuid and a row are not one pack that could be taken away."""
+    on_screen(two_packs, qapp)
+    root = two_packs.file_tree.topLevelItem(0)
+    assert list(menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, root), monkeypatch)) == MANY
+
+    bogey = branch(two_packs, "wozek lxd2.cdp").child(0)
+    assert list(
+        menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
+    ) == ONE
+
+    assert list(menu_of(two_packs, two_packs.table, row_point(two_packs, 0), monkeypatch)) == ONE
+    assert "Remove" not in labels(asset_menu(two_packs))
 
 
 # ---------------------------------------------------------------------------
@@ -1834,8 +1943,14 @@ def test_a_branch_shows_its_own_items_while_the_listing_points_at_one(
     on_show: list[list[bool]] = []
 
     def look_while_open(menu, _at):
+        # only the asset commands are hidden and shown again; a file branch's
+        # menu also carries its own Remove, which is always on show
         on_show.append(
-            [action.isVisible() for action in menu.actions() if not action.isSeparator()]
+            [
+                action.isVisible()
+                for action in menu.actions()
+                if not action.isSeparator() and action in five_st._many_items
+            ]
         )
 
     monkeypatch.setattr(QMenu, "exec", look_while_open)

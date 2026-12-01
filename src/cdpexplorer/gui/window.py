@@ -386,6 +386,31 @@ class CdpWindow(QMainWindow):
         self._refresh_asset_commands()
         self.status_message("Closed.")
 
+    def remove_file(self, source: str) -> None:
+        """Take one opened pack off the listing, its branch and assets with it.
+
+        The other way of :meth:`open_path`, and just as much about the listing:
+        the file on disk is left where it is, so opening it again puts every row
+        back.  The tree is rebuilt from what is left, which is how it keeps step
+        with the listing after any other change to it.
+
+        A listing narrowed to the pack that is going cannot stay narrowed to
+        it, so every other pack is shown again; whatever is written in the box
+        above the listing is left exactly as it was written.
+        """
+        kept = [asset for asset in self.table.assets if str(asset.source) != source]
+        gone = len(self.table.assets) - len(kept)
+        if not gone:
+            self.status_message(f"{Path(source).name} is not on the listing.")
+            return
+        if self.table.file_filter == source:
+            self.table.set_file_filter("")
+        self.table.set_assets(kept)
+        self.file_tree.set_assets(kept)
+        self.show_count()
+        self._refresh_asset_commands()
+        self.status_message(f"Removed {Path(source).name}: {gone} assets off the listing.")
+
     # ------------------------------------------------------------------
     # taking things away
     # ------------------------------------------------------------------
@@ -536,8 +561,14 @@ class CdpWindow(QMainWindow):
         if not assets:
             return
         self.file_tree.setCurrentItem(item)
+        # a file's own branch can be taken out of the listing; the root, a kuid
+        # and what hangs under a kuid cannot - they are not one pack
+        source = item.data(0, FILE_SOURCE_ROLE)
         self._show_menu(
-            assets, self.file_tree.viewport().mapToGlobal(where), self._branch_group(item)
+            assets,
+            self.file_tree.viewport().mapToGlobal(where),
+            self._branch_group(item),
+            str(source) if source is not None else None,
         )
 
     def _branch_group(self, item) -> list:
@@ -595,7 +626,9 @@ class CdpWindow(QMainWindow):
             return []
         return [asset for asset in self.table.assets if str(asset.source) == str(source)]
 
-    def _show_menu(self, assets: list[Asset], at: QPoint, group: list | None = None) -> None:
+    def _show_menu(
+        self, assets: list[Asset], at: QPoint, group: list | None = None, remove_from: str | None = None
+    ) -> None:
         """Show the asset commands as a menu at ``at``.
 
         The menu is filled from the same two lists the Asset menu is filled
@@ -612,6 +645,10 @@ class CdpWindow(QMainWindow):
         something else; a branch that stands for a run of assets still has to
         show its own items, so what is hidden is put on show for the length of
         this menu and hidden again afterwards.
+
+        ``remove_from`` is the path of the pack a file branch stands for, and
+        only that branch brings it: one more item below a line of its own, which
+        is not an asset command and so is not in the Asset menu.
         """
         if not assets:
             return
@@ -628,6 +665,12 @@ class CdpWindow(QMainWindow):
         try:
             menu = QMenu(self)
             self._fill_asset_commands(menu, items)
+            if remove_from is not None:
+                menu.addSeparator()
+                action = QAction("&Remove", menu)
+                action.setToolTip("Take this file off the listing; the file itself is left alone")
+                action.triggered.connect(lambda: self.remove_file(remove_from))
+                menu.addAction(action)
             menu.exec(at)
             menu.deleteLater()
         finally:
