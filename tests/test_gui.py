@@ -1238,7 +1238,7 @@ class ContextMenu(dict):
     answered and gone.
     """
 
-    def __init__(self, window, menu: QMenu, assets):
+    def __init__(self, window, menu: QMenu, assets, as_group: bool):
         super().__init__(
             (action.text().replace("&", ""), action)
             for action in menu.actions()
@@ -1246,6 +1246,9 @@ class ContextMenu(dict):
         )
         self.window = window
         self.assets = assets
+        #: whether the click asked about them as a pack, which is what a file
+        #: branch says whatever the pack holds, and an extraction answers to
+        self.as_group = as_group
 
 
 def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
@@ -1261,7 +1264,7 @@ def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
     def answer(menu, _at):
         # the click's own answer is only there while its menu is open, so it
         # is taken here, inside the menu's own lifetime
-        shown.append((menu, window._clicked_assets))
+        shown.append((menu, window._clicked_assets, window._clicked_as_group))
 
     monkeypatch.setattr(QMenu, "exec", answer)
     if widget is window.file_tree:
@@ -1269,8 +1272,8 @@ def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
     else:
         window._table_menu(point)
     assert len(shown) == 1, "the click was expected to bring up one menu"
-    menu, assets = shown[0]
-    return ContextMenu(window, menu, assets)
+    menu, assets, as_group = shown[0]
+    return ContextMenu(window, menu, assets, as_group)
 
 
 def no_menu_at(window, widget, point, monkeypatch) -> None:
@@ -1289,13 +1292,15 @@ def press(items: ContextMenu, label: str) -> None:
 
     The item's command works on what the click asked about only while the menu
     is on screen, which is what putting the answer back for the length of the
-    press says.
+    press says: both the assets and whether the click stood for a pack.
     """
     items.window._clicked_assets = items.assets
+    items.window._clicked_as_group = items.as_group
     try:
         items[label].trigger()
     finally:
         items.window._clicked_assets = None
+        items.window._clicked_as_group = False
 
 
 def window_menu(window, title: str) -> QMenu:
@@ -1504,6 +1509,69 @@ def test_a_file_branch_works_on_that_file_s_assets_only(
 
     assert qapp.clipboard().text().count(",") == 4
     assert "393457" not in qapp.clipboard().text()
+
+
+def test_a_file_branch_offers_the_listing_s_items_whatever_it_holds(
+    two_packs, monkeypatch, qapp
+):
+    """A pack holding one asset is asked about the way every pack is.
+
+    The exports and the extract-to-a-folder are what a file branch is for; what
+    the pack happens to hold is a different question, and the listing's own
+    rule - one row picked out, or a run of them - is left alone.
+    """
+    on_screen(two_packs, qapp)
+    one_asset = branch(two_packs, "kuid 393457 13.cdp")
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, one_asset), monkeypatch)
+
+    assert list(items) == MANY
+    assert items.as_group
+
+    press(items, "Copy KUID list")
+    assert qapp.clipboard().text() == "<kuid:393457:13>"
+
+
+def test_a_file_branch_extracts_to_a_folder_even_for_one_asset(
+    two_packs, monkeypatch, qapp, picks, tmp_path
+):
+    """The item that was pressed asked for a folder, so a folder it gets."""
+    on_screen(two_packs, qapp)
+    picks.choose = [str(tmp_path)]
+    one_asset = branch(two_packs, "kuid 393457 13.cdp")
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, one_asset), monkeypatch)
+
+    press(items, "Extract as individual CDPs...")
+    wait_for_extraction(two_packs, qapp)
+
+    assert picks.asked[-1][0] == "folder", "not the one-file dialog"
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 393457 13.cdp"]
+
+
+def test_the_root_of_a_single_asset_pack_offers_the_listing_s_items(window, monkeypatch, qapp):
+    """The root stands for every open pack, however little they hold."""
+    window.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    on_screen(window, qapp)
+    root = window.file_tree.topLevelItem(0)
+    items = menu_of(window, window.file_tree, branch_point(window, root), monkeypatch)
+
+    assert list(items) == MANY
+    assert items.as_group
+
+
+def test_one_row_of_a_single_asset_pack_still_asks_for_one_file(
+    window, monkeypatch, qapp, picks, tmp_path
+):
+    """The grid keeps its own rule: a row picked out is one asset's items."""
+    window.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    on_screen(window, qapp)
+    picks.choose = [str(tmp_path / "loose.cdp")]
+
+    items = menu_of(window, window.table, row_point(window, 0), monkeypatch)
+
+    assert list(items) == ONE
+    assert not items.as_group
+    press(items, "Extract as individual CDP...")
+    assert (tmp_path / "loose.cdp").exists()
 
 
 def test_the_root_works_on_every_opened_file(two_packs, monkeypatch, qapp):

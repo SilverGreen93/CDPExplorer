@@ -174,10 +174,12 @@ menu item asks for it.
   writes nothing and asks for no name.
 - A right click asks about whatever is under the cursor: one row gets that
   asset's items, several rows get the listing's. The tree answers at its root, at
-  a file and at an asset's kuid - a file branch and the root are asked about the
-  rows they stand for, so they get the listing's items - while the folders and
-  files listed under a kuid are part of an asset rather than assets of their own,
-  so they bring up nothing.
+  a file and at an asset's kuid - and a file branch or the root always brings up
+  the listing's items, exports and Extract as individual CDPs... to a folder
+  included, whether the pack holds one asset or fifty, since it is the file being
+  asked about and not a row. A kuid branch is one asset and gets that asset's
+  items. The folders and files listed under a kuid are part of an asset rather
+  than assets of their own, so they bring up nothing.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
@@ -250,7 +252,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         374 tests
+tests/                         378 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

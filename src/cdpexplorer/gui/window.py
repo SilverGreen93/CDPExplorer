@@ -95,6 +95,8 @@ class CdpWindow(QMainWindow):
 
         #: what a right-click menu was asked about, until that menu closes
         self._clicked_assets: list[Asset] | None = None
+        #: and whether it was asked about as a pack rather than as one asset
+        self._clicked_as_group = False
 
         self.table = AssetTable()
         # the filter box sits right above the listing, so what it holds is
@@ -530,7 +532,22 @@ class CdpWindow(QMainWindow):
         if not assets:
             return
         self.file_tree.setCurrentItem(item)
-        self._show_menu(assets, self.file_tree.viewport().mapToGlobal(where))
+        self._show_menu(
+            assets, self.file_tree.viewport().mapToGlobal(where), self._branch_group(item)
+        )
+
+    def _branch_group(self, item) -> list:
+        """Which half of the asset commands a branch of the tree asks for.
+
+        The root and a file's own branch stand for a pack, or for every pack
+        that is open, and are always asked about as a group: the exports and the
+        extract-to-a-folder are what somebody wants from a file, whether it
+        happens to hold one asset or a hundred.  A kuid branch is one asset and
+        gets that asset's items.
+        """
+        if item is self.file_tree.topLevelItem(0) or item.data(0, FILE_SOURCE_ROLE) is not None:
+            return self._many_items
+        return self._one_items
 
     def _asked_about(self) -> list[Asset]:
         """What the listing is being asked about, by menu or by keyboard.
@@ -574,13 +591,18 @@ class CdpWindow(QMainWindow):
             return []
         return [asset for asset in self.table.assets if str(asset.source) == str(source)]
 
-    def _show_menu(self, assets: list[Asset], at: QPoint) -> None:
+    def _show_menu(self, assets: list[Asset], at: QPoint, group: list | None = None) -> None:
         """Show the asset commands as a menu at ``at``.
 
         The menu is filled from the same two lists the Asset menu is filled
         from, so the words, the work and the printed shortcuts are the same in
         both places.  What they work on is whatever was clicked on, until that
         menu closes.
+
+        Which of the two halves is on show follows the count - one row picked
+        out, or a run of them - unless the branch that was clicked says for
+        itself, which a file branch and the root do: a pack is asked about as a
+        pack, however many assets it happens to hold.
 
         The Asset menu keeps the other half hidden while the listing points at
         something else; a branch that stands for a run of assets still has to
@@ -589,18 +611,24 @@ class CdpWindow(QMainWindow):
         """
         if not assets:
             return
-        group = self._one_items if len(assets) == 1 else self._many_items
+        items = group if group is not None else (
+            self._one_items if len(assets) == 1 else self._many_items
+        )
         self._clicked_assets = assets
-        hidden = [item for item in group if item is not None and not item.isVisible()]
+        #: what the click is being asked about as it is answered: the group's
+        #: items work on the pack, which is what decides an extract's question
+        self._clicked_as_group = items is self._many_items
+        hidden = [item for item in items if item is not None and not item.isVisible()]
         for item in hidden:
             item.setVisible(True)
         try:
             menu = QMenu(self)
-            self._fill_asset_commands(menu, group)
+            self._fill_asset_commands(menu, items)
             menu.exec(at)
             menu.deleteLater()
         finally:
             self._clicked_assets = None
+            self._clicked_as_group = False
             for item in hidden:
                 item.setVisible(False)
 
@@ -610,16 +638,17 @@ class CdpWindow(QMainWindow):
     def _extract_these(self) -> None:
         """Write the assets asked about out as CDP files of their own.
 
-        One asset asks for the file to write it to, several for the folder to
+        One asset asks for the file to write it to, a pack for the folder to
         write them in, which is the difference between naming a destination and
         naming a place.  Either half of the Asset menu comes here, and the tree
-        as well: which half is on show says which of the two questions is being
-        asked.
+        as well, and it is the half that was on show that says which of the two
+        questions is being asked - not the count by itself, because a pack can
+        hold one asset and its branch still offered the folder.
         """
         chosen = self._asked_many()
         if not chosen:
             return
-        if len(chosen) == 1:
+        if len(chosen) == 1 and not self._clicked_as_group:
             self._extract_to_file(chosen[0])
         else:
             self._extract(chosen)
