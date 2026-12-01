@@ -18,7 +18,8 @@ Features:
 - Right-click a row, an asset's branch or a whole pack for its copies, its
   exports and its extraction, without reaching up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
-  file name built from whichever parts of the asset you choose
+  file name built from whichever parts of the asset you choose, and asks about a
+  file that is already in the folder before replacing it
 - Reads several packs into one listing, and says which pack it could not read
   and why
 - Exports the listing, or the rows you picked out of it, as CSV
@@ -122,7 +123,8 @@ folder the pack is in and prints both listings on stdout.
   is `kuid 393457 13.cdp`.
 - **`--on-existing`** is what happens when that name is taken: `rename` adds a
   number (the default, and the safe one), `overwrite` replaces the file, `skip`
-  leaves it alone.
+  leaves it alone. A terminal run has nobody to ask, so this switch is the
+  answer; the window asks about each file when it meets one.
 - Anything said about the run - how many assets were read, progress, where the
   files went - goes to **stderr**, so the listings on stdout stay clean and
   pipeable. `-q` silences it, `-v` adds one line per file written.
@@ -255,8 +257,16 @@ menu item asks for it.
   is written as it stands, and `.cdp` is the extension added when a folder full
   of assets is named by the pattern; one file named by hand in the dialog keeps
   the ending it was given. The example name right under the box shows what the
-  pattern makes as you type. The two ticks (`--underscores`, `--kuid2`) and the
-  collision choice sit under it.
+  pattern makes as you type, and the two ticks (`--underscores`, `--kuid2`) sit
+  under it.
+- A file that is already in the folder being extracted into is asked about when
+  it is met, rather than settled by a setting beforehand. *Already exists* says
+  *"kuid 303030 10091.cdp already exists. Overwrite it?"* with Yes and No, and
+  No is the button already picked, so closing the box keeps the file that is
+  there. When the run would replace several files the box adds Yes to All, No
+  to All and Cancel: one plain Yes or No settles only the file it names and the
+  next is asked again, and Cancel stops the run before anything at all is
+  written. Nothing is asked about a name that is free.
 - The window comes back the size it was closed at, and maximized if it was
   closed maximized; un-maximizing it goes back to that remembered size rather
   than to the screen's.
@@ -270,7 +280,9 @@ The settings are stored in:
 
 They are the naming rules and the window's size and maximized state, which the
 command line ignores: a terminal run is named by its switches, so the same
-command does the same thing on any machine.
+command does the same thing on any machine. A file that is already there is not
+among them - that answer is given at the moment it is needed, so nothing has to
+be remembered about it.
 
 ## Project layout
 
@@ -293,7 +305,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         459 tests
+tests/                         469 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

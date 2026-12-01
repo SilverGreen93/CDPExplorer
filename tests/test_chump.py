@@ -37,6 +37,7 @@ from cdpexplorer.chump import (
     extract_assets,
     read_assets,
     read_assets_from,
+    target_path,
     write_asset,
 )
 from cdpexplorer.export import asset_list_text, csv_text, kuid_list_text
@@ -478,6 +479,20 @@ def one_asset():
     """A pack to extract, and its single asset."""
     source = sample("wozek lxd2")
     return source, read_assets(source)[0]
+
+
+def test_the_file_an_asset_would_be_written_as(tmp_path):
+    """The name ``write_asset`` would use, asked for before anything is written.
+
+    The window needs this to know which files an extraction is about to
+    replace - and so which ones to ask about - without writing them first.
+    """
+    assert target_path(tmp_path / "kuid 393457 13").name == "kuid 393457 13.cdp"
+    assert target_path(tmp_path / "wozek_lxd2_268_1.5_kuid_393457_13").name == (
+        "wozek_lxd2_268_1.5_kuid_393457_13.cdp"
+    )
+    assert target_path(tmp_path / "under.cdp2", suffix=".cdp2").name == "under.cdp2"
+    assert target_path(tmp_path / "under.cdp2", suffix=".cdp").name == "under.cdp2.cdp"
 
 
 def test_renaming_keeps_both_files(tmp_path, one_asset):

@@ -64,6 +64,7 @@ __all__ = [
     "read_assets",
     "read_assets_from",
     "read_asset_tags",
+    "target_path",
     "write_asset",
 ]
 
@@ -125,7 +126,12 @@ class ChumpError(ValueError):
 
 
 class SavePolicy(Enum):
-    """What to do when an extracted asset's file is already there."""
+    """What to do when an extracted asset's file is already there.
+
+    The command line is told which one to use, with ``--on-existing``.  The
+    window has no standing answer: it asks about each file that is already
+    there, just before it writes, and hands the answers along.
+    """
 
     RENAME = "rename"
     OVERWRITE = "overwrite"
@@ -133,7 +139,7 @@ class SavePolicy(Enum):
 
     @classmethod
     def parse(cls, name: str) -> "SavePolicy":
-        """The policy a settings file names, defaulting to renaming."""
+        """The policy a switch names, defaulting to renaming."""
         try:
             return cls(str(name).strip().lower())
         except ValueError:
@@ -563,6 +569,22 @@ def _find_asset(source: Path, kuid: Kuid) -> Asset | None:
     return None
 
 
+def target_path(base_path: str | Path, suffix: str = ".cdp") -> Path:
+    """The file an asset named ``base_path`` would be written as.
+
+    :func:`write_asset` adds the ending itself, and a name's parts may hold dots
+    of their own - a build number is spelled "2.4" - so the ending is put on
+    here rather than swapped in with ``with_suffix()``, which would read
+    "wozek_1.5_kuid_393457_13" as ending in ".5_kuid_393457_13".
+
+    Asking a person about a file needs this answer too: the window wants to know
+    what an asset is going to be called - and whether it is already there -
+    before anything is written.
+    """
+    base = Path(base_path)
+    return base if base.suffix.lower() == suffix.lower() else base.parent / (base.name + suffix)
+
+
 def write_asset(
     data: bytes,
     base_path: str | Path,
@@ -580,11 +602,7 @@ def write_asset(
     existing file alone.
     """
     base = Path(base_path)
-    # The name is only known to want an ending once it is on disk, and its parts
-    # may hold dots of their own - a build number is spelled "2.4" - so the
-    # extension is added here rather than swapped in with with_suffix(), which
-    # would read "wozek_1.5_kuid_393457_13" as ending in ".5_kuid_393457_13".
-    target = base if base.suffix.lower() == suffix.lower() else base.parent / (base.name + suffix)
+    target = target_path(base, suffix)
     if target.exists() and policy is not SavePolicy.OVERWRITE:
         if policy is SavePolicy.SKIP:
             return None

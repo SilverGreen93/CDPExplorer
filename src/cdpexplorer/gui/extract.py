@@ -23,6 +23,10 @@ __all__ = ["ExtractWorker", "ExtractionReport"]
 class ExtractWorker(QThread):
     """Runs one extraction away from the window's thread.
 
+    The overwrite questions are already answered by the time one of these is
+    made: the window asks about the files that are there before starting it, and
+    hands the answers in.  Nothing here asks anything.
+
     :sig progressed: ``(done, total)`` after each asset.
     :sig completed: the :class:`~cdpexplorer.extraction.ExtractionReport` when
         the run is over, or ``None`` if it could not even start.
@@ -38,13 +42,13 @@ class ExtractWorker(QThread):
         assets: list[Asset],
         directory: str | Path,
         style: NameStyle | None = None,
-        policy: SavePolicy = SavePolicy.RENAME,
+        answers: dict[Path, SavePolicy] | None = None,
     ) -> None:
         super().__init__()
         self.assets = list(assets)
         self.directory = Path(directory)
         self.style = style or NameStyle()
-        self.policy = policy
+        self.answers = answers or {}
         self._stopping = False
 
     def run(self) -> None:  # QThread entry point
@@ -53,7 +57,7 @@ class ExtractWorker(QThread):
                 self.assets,
                 self.directory,
                 self.style,
-                self.policy,
+                answers=self.answers,
                 progress=self.progressed.emit,
                 stop=lambda: self._stopping,
             )

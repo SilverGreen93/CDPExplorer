@@ -38,7 +38,14 @@ from PyQt6.QtWidgets import (
 
 from .. import export
 from ..asset import Asset
-from ..chump import ChumpError, SavePolicy, extract_assets, read_assets, write_asset
+from ..chump import (
+    ChumpError,
+    SavePolicy,
+    extract_assets,
+    read_assets,
+    target_path,
+    write_asset,
+)
 from ..filenames import NameStyle, export_name
 from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
@@ -789,7 +796,13 @@ class CdpWindow(QMainWindow):
         self.status_message(f"Wrote {written}.")
 
     def _extract(self, assets: list[Asset]) -> None:
-        """Ask for a folder, then write one CDP file per asset in it."""
+        """Ask for a folder, then write one CDP file per asset in it.
+
+        Any file in that folder the run is about to replace is asked about
+        first, one box per file, and Cancel stops the whole run.  Those answers
+        are settled here, on the window's own thread, before the worker starts:
+        a thread that is writing has no business asking a person anything.
+        """
         directory = QFileDialog.getExistingDirectory(
             self, "Extract to a folder", self._last_folder()
         )
@@ -800,17 +813,110 @@ class CdpWindow(QMainWindow):
             return
 
         style = NameStyle.from_settings(self.settings)
-        policy = SavePolicy.parse(self.settings.save_policy)
+        answers = self._ask_about_existing(assets, Path(directory), style)
+        if answers is None:
+            self.status_message("The extraction stopped.")
+            return
+
         self.progress.setMaximum(len(assets))
         self.progress.setValue(0)
         self.progress.setVisible(True)
         self.status_message(f"Extracting {len(assets)} assets to {directory}...")
 
-        self.worker = ExtractWorker(assets, directory, style, policy)
+        self.worker = ExtractWorker(assets, directory, style, answers)
         self.worker.progressed.connect(self._extract_progress)
         self.worker.failed.connect(self.status_message)
         self.worker.completed.connect(lambda report: self._extract_done(report, directory))
         self.worker.start()
+
+    # ------------------------------------------------------------------
+    # the files the folder already holds
+    # ------------------------------------------------------------------
+    def _ask_about_existing(
+        self, assets: list[Asset], directory: Path, style: NameStyle
+    ) -> dict[Path, SavePolicy] | None:
+        """Ask about every file in ``directory`` this run would replace.
+
+        The names come from the same pattern the run will write by, so the file
+        asked about is the file that would be written.  Nothing is asked about a
+        name that is free, which is the usual case and why the questions are
+        worked out here rather than written into every branch of the write.
+
+        Returns what to do with each file that was there, or None when the run
+        was cancelled: Cancel means nothing is written, not even the assets whose
+        files were free, because the person has said they do not want this run.
+        """
+        wanted: list[Path] = []
+        asked: set[Path] = set()
+        for asset in assets:
+            target = target_path(export_name(asset, directory, style))
+            if target not in asked and target.exists():
+                asked.add(target)
+                wanted.append(target)
+
+        multiple = len(wanted) > 1
+        mode = "ask"
+        answers: dict[Path, SavePolicy] = {}
+        for target in wanted:
+            choice = self._overwrite_choice(target, multiple, mode)
+            if choice == "cancel":
+                return None
+            if choice in ("all", "none"):
+                mode = choice
+            answers[target] = (
+                SavePolicy.OVERWRITE if choice in ("yes", "all") else SavePolicy.SKIP
+            )
+        return answers
+
+    def _overwrite_choice(self, target: Path, multiple: bool, mode: str) -> str:
+        """Decide about ``target`` for one run.
+
+        ``mode`` carries a previous Yes or No to All (``"all"``/``"none"``);
+        otherwise the person is asked.  Returns ``"yes"`` (replace this one),
+        ``"no"`` (leave this one), ``"all"``/``"none"`` (the new standing answer
+        for the rest of the run) or ``"cancel"`` (stop the run).
+        """
+        if mode == "all":
+            return "yes"
+        if mode == "none":
+            return "no"
+        return self._OVERWRITE_ANSWERS[self._ask_overwrite(target, multiple)]
+
+    #: what each button of the overwrite box means
+    _OVERWRITE_ANSWERS = {
+        QMessageBox.StandardButton.Yes: "yes",
+        QMessageBox.StandardButton.No: "no",
+        QMessageBox.StandardButton.YesAll: "all",
+        QMessageBox.StandardButton.NoAll: "none",
+        QMessageBox.StandardButton.Cancel: "cancel",
+    }
+
+    def _ask_overwrite(self, target: Path, multiple: bool = False):
+        """Ask whether ``target``, which is already there, may be overwritten.
+
+        A plain Yes/No box by default; when the run would replace several files
+        the box also offers Yes to All, No to All and Cancel, so one click can
+        settle the rest of them rather than asking each time.  The name on its
+        own is the message: the folder was just chosen, and a full path across
+        two lines is what a person has to read rather than recognise.
+
+        "No" is the button that is already picked, so closing the box with
+        Enter or Esc keeps the file that is there.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("Already exists")
+        box.setText(f"{target.name} already exists.\nOverwrite it?")
+        box.setIcon(QMessageBox.Icon.Question)
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        if multiple:
+            buttons |= (
+                QMessageBox.StandardButton.YesAll
+                | QMessageBox.StandardButton.NoAll
+                | QMessageBox.StandardButton.Cancel
+            )
+        box.setStandardButtons(buttons)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec()
 
     def _extract_progress(self, done: int, total: int) -> None:
         self.progress.setValue(done)

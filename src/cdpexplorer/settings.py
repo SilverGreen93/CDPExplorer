@@ -24,7 +24,6 @@ from .paths import config_dir
 
 __all__ = [
     "SETTINGS_NAME",
-    "SavePolicyKey",
     "Settings",
     "settings_file",
 ]
@@ -47,8 +46,6 @@ _DEFAULTS = {
     "file_use_underscores": False,
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
-    # what to do when the file is already there: rename, overwrite or skip
-    "file_save_policy": "rename",
     # the main window's size, so it opens as big as it was left: the size it
     # had when it was not maximized, whichever way it was closed
     "window_width": 0,
@@ -140,16 +137,6 @@ class Settings:
     def use_kuid2(self, value: bool) -> None:
         self.set("file_use_kuid2", bool(value))
 
-    @property
-    def save_policy(self) -> str:
-        """``rename``, ``overwrite`` or ``skip``, as the settings file spells it."""
-        policy = self.get("file_save_policy", as_=str)
-        return policy if policy in _POLICIES else "rename"
-
-    @save_policy.setter
-    def save_policy(self, value: str) -> None:
-        self.set("file_save_policy", value if value in _POLICIES else "rename")
-
     def _read(self) -> dict:
         self.broken = ""
         if not self.where.is_file():
@@ -173,17 +160,6 @@ class Settings:
             )
         except OSError as exc:
             self.broken = f"CDP Explorer could not save its settings: {exc}"
-
-
-_POLICIES = ("rename", "overwrite", "skip")
-
-
-class SavePolicyKey:
-    """The names the settings file uses for the save policy, for one place to look."""
-
-    RENAME = "rename"
-    OVERWRITE = "overwrite"
-    SKIP = "skip"
 
 
 def settings_file() -> Path:

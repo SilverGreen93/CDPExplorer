@@ -214,7 +214,7 @@ def _extract(assets: list[Asset], source: Path, args: argparse.Namespace, style:
     directory = Path(args.output) if args.output else source.parent
     progress = None if args.quiet else _progress_writer()
     report = extract_to(
-        assets, directory, style, SavePolicy.parse(args.on_existing), progress
+        assets, directory, style, policy=SavePolicy.parse(args.on_existing), progress=progress
     )
 
     if not args.quiet:

@@ -56,7 +56,6 @@ def test_every_known_setting_has_a_default(where):
     assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
-    assert settings.save_policy == "rename"
 
 
 @pytest.mark.parametrize(
@@ -68,7 +67,7 @@ def test_a_file_that_is_not_a_set_of_settings_says_so_and_carries_on(where, writ
     where.write_text(written, encoding="utf-8")
     settings = Settings(where)
     assert settings.broken, "the window shows this, so it has to say something"
-    assert settings.save_policy == "rename", "the defaults still work"
+    assert settings.file_name_pattern == DEFAULT_PATTERN, "the defaults still work"
 
 
 def test_something_else_in_the_way_of_the_file_is_read_as_no_settings(where):
@@ -76,7 +75,7 @@ def test_something_else_in_the_way_of_the_file_is_read_as_no_settings(where):
     where.mkdir()
     settings = Settings(where)
     assert settings.broken == ""
-    assert settings.save_policy == "rename"
+    assert settings.file_name_pattern == DEFAULT_PATTERN
 
 
 def test_a_file_that_cannot_be_written_says_why(where):
@@ -94,9 +93,9 @@ def test_a_file_that_cannot_be_written_says_why(where):
 # writing
 # ---------------------------------------------------------------------------
 def test_a_change_is_written_and_read_back_by_a_later_window(where):
-    Settings(where).save_policy = "skip"
-    assert Settings(where).save_policy == "skip"
-    assert json.loads(where.read_text(encoding="utf-8"))["file_save_policy"] == "skip"
+    Settings(where).use_underscores = True
+    assert Settings(where).use_underscores is True
+    assert json.loads(where.read_text(encoding="utf-8"))["file_use_underscores"] is True
 
 
 def test_a_folder_that_is_not_there_is_made_on_the_way(where):
@@ -116,7 +115,6 @@ def test_the_file_is_read_as_json_by_a_person(where):
         "file_name_pattern",
         "file_use_underscores",
         "file_use_kuid2",
-        "file_save_policy",
         "window_width",
         "window_height",
         "window_maximized",
@@ -130,15 +128,37 @@ def test_keys_from_a_newer_build_survive_a_write(where):
         encoding="utf-8",
     )
     settings = Settings(where)
-    settings.save_policy = "overwrite"
-    assert json.loads(where.read_text(encoding="utf-8"))["a_setting_from_the_future"] == 7
+    settings.use_kuid2 = True
+    written = json.loads(where.read_text(encoding="utf-8"))
+    assert written["a_setting_from_the_future"] == 7
+    assert written["file_use_kuid2"] is True
+
+
+def test_a_key_this_build_no_longer_uses_is_left_where_it_is(where):
+    """An old settings file keeps its key; nothing is quietly rewritten.
+
+    ``file_save_policy`` was taken out of this program - the window now asks
+    about a file that is already there instead of remembering an answer - and a
+    person who had set it once should find the file unchanged rather than
+    tidied, with the key simply doing nothing.
+    """
+    where.write_text(
+        json.dumps({"file_save_policy": "skip", "file_use_underscores": True}), encoding="utf-8"
+    )
+
+    settings = Settings(where)
+    settings.use_kuid2 = True
+
+    written = json.loads(where.read_text(encoding="utf-8"))
+    assert written["file_save_policy"] == "skip", "the old key stands, unused"
+    assert written["file_use_kuid2"] is True
 
 
 def test_saving_the_same_value_writes_nothing_new(where):
     settings = Settings(where)
-    settings.save_policy = "skip"
+    settings.use_kuid2 = True
     before = where.stat().st_mtime_ns
-    settings.save_policy = "skip"
+    settings.use_kuid2 = True
     assert where.stat().st_mtime_ns == before
 
 
@@ -203,16 +223,3 @@ def test_a_pattern_of_nothing_at_all_is_not_a_name(where):
 def test_a_settings_file_full_of_nonsense_still_names_by_the_kuid(where):
     where.write_text(json.dumps({"file_name_pattern": 4}), encoding="utf-8")
     assert Settings(where).file_name_pattern == DEFAULT_PATTERN
-
-
-@pytest.mark.parametrize("spelled", ["rename", "overwrite", "skip"])
-def test_the_three_policies_round_trip(where, spelled):
-    settings = Settings(where)
-    settings.save_policy = spelled
-    assert settings.save_policy == spelled
-
-
-def test_a_policy_nobody_chose_is_the_default(where):
-    settings = Settings(where)
-    settings.save_policy = "delete everything"
-    assert settings.save_policy == "rename"

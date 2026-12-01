@@ -1500,6 +1500,191 @@ def test_only_the_selected_rows_are_extracted(five_st, picks, qapp, tmp_path):
     ]
 
 
+# ---------------------------------------------------------------------------
+# files the chosen folder already holds
+# ---------------------------------------------------------------------------
+BUTTONS = QMessageBox.StandardButton
+
+
+class _Answers:
+    """What the overwrite box was asked, and which button was pressed."""
+
+    def __init__(self) -> None:
+        #: the buttons pressed, in the order the boxes were asked
+        self.press: list[BUTTONS] = []
+        #: one entry per box: its title, what it said, and the buttons it offered
+        self.asked: list[tuple[str, str, int]] = []
+
+    def press_box(self, box) -> BUTTONS:
+        self.asked.append((box.windowTitle(), box.text(), box.standardButtons()))
+        return self.press.pop(0) if self.press else BUTTONS.No
+
+
+@pytest.fixture
+def overwrite(monkeypatch):
+    """The overwrite box answered from ``press`` instead of by a person.
+
+    The box itself is the window's own, so what a test reads back is the real
+    question with the real buttons.  With no answer left in the list the box is
+    answered No, which is the answer that keeps the file that is there.
+    """
+    answers = _Answers()
+
+    def press(box):
+        return answers.press_box(box)
+
+    monkeypatch.setattr(QMessageBox, "exec", press)
+    return answers
+
+
+def already_there(tmp_path: Path, *names: str, contents: bytes = b"old bytes") -> list[Path]:
+    """Files standing in the way, written before the extraction is asked for."""
+    made = [tmp_path / name for name in names]
+    for path in made:
+        path.write_bytes(contents)
+    return made
+
+
+def test_an_empty_folder_is_asked_nothing_about(five_st, picks, qapp, tmp_path, overwrite):
+    """The usual case: nothing is there, so nothing is asked.
+
+    This is what keeps the questions out of an ordinary extraction: a person
+    who is not replacing anything should not be stopped on the way to a folder.
+    """
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert overwrite.asked == []
+    assert len(list(tmp_path.iterdir())) == 5
+
+
+def test_a_file_that_is_there_is_asked_about_before_anything_is_written(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    """One box, naming the file, and the file is replaced when the answer is Yes."""
+    already_there(tmp_path, "kuid 303030 10091.cdp")
+    overwrite.press = [BUTTONS.Yes]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert len(overwrite.asked) == 1
+    title, text, _ = overwrite.asked[0]
+    assert title == "Already exists"
+    assert text == "kuid 303030 10091.cdp already exists.\nOverwrite it?"
+    assert five_st.worker is not None
+    assert read_assets(tmp_path / "kuid 303030 10091.cdp")[0].kuid_text == "<kuid:303030:10091>"
+
+
+def test_answering_no_keeps_the_file_that_is_there(five_st, picks, qapp, tmp_path, overwrite):
+    already_there(tmp_path, "kuid 303030 10091.cdp")
+    overwrite.press = [BUTTONS.No]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert (tmp_path / "kuid 303030 10091.cdp").read_bytes() == b"old bytes"
+    assert len(list(tmp_path.iterdir())) == 5, "the other four are still written"
+    assert five_st.lbl_status.text().startswith("4 saved, 1 skipped")
+
+
+def test_one_file_to_replace_offers_only_yes_and_no(five_st, picks, qapp, tmp_path, overwrite):
+    """No "to All" buttons when there is exactly one question to answer."""
+    already_there(tmp_path, "kuid 303030 10091.cdp")
+    overwrite.press = [BUTTONS.Yes]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert overwrite.asked[0][2] == BUTTONS.Yes | BUTTONS.No
+
+
+def test_several_files_to_replace_offer_yes_to_all_and_ask_once(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    already_there(tmp_path, "kuid 303030 10091.cdp", "kuid 303030 10092.cdp")
+    overwrite.press = [BUTTONS.YesAll]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert len(overwrite.asked) == 1, "Yes to All settles the second file as well"
+    assert overwrite.asked[0][2] == (
+        BUTTONS.Yes | BUTTONS.No | BUTTONS.YesAll | BUTTONS.NoAll | BUTTONS.Cancel
+    )
+    for name in ("kuid 303030 10091.cdp", "kuid 303030 10092.cdp"):
+        assert read_assets(tmp_path / name), name
+
+
+def test_no_to_all_keeps_every_file_that_is_there(five_st, picks, qapp, tmp_path, overwrite):
+    already_there(tmp_path, "kuid 303030 10091.cdp", "kuid 303030 10092.cdp")
+    overwrite.press = [BUTTONS.NoAll]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert len(overwrite.asked) == 1, "No to All settles the second file as well"
+    for name in ("kuid 303030 10091.cdp", "kuid 303030 10092.cdp"):
+        assert (tmp_path / name).read_bytes() == b"old bytes", name
+    assert five_st.lbl_status.text().startswith("3 saved, 2 skipped")
+
+
+def test_a_plain_answer_settles_one_file_and_the_next_is_asked_again(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    """Yes and No are about the file in front of the person, not the whole run."""
+    already_there(tmp_path, "kuid 303030 10091.cdp", "kuid 303030 10092.cdp")
+    overwrite.press = [BUTTONS.Yes, BUTTONS.No]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+    wait_for_extraction(five_st, qapp)
+
+    assert len(overwrite.asked) == 2
+    assert read_assets(tmp_path / "kuid 303030 10091.cdp")
+    assert (tmp_path / "kuid 303030 10092.cdp").read_bytes() == b"old bytes"
+
+
+def test_cancel_stops_the_whole_extraction(five_st, picks, tmp_path, overwrite):
+    """Cancel means "not this run", so nothing is written - not even the free ones."""
+    already_there(tmp_path, "kuid 303030 10091.cdp")
+    overwrite.press = [BUTTONS.Cancel]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+
+    assert five_st.worker is None, "no run was started at all"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["kuid 303030 10091.cdp"]
+    assert (tmp_path / "kuid 303030 10091.cdp").read_bytes() == b"old bytes"
+    assert five_st.lbl_status.text() == "The extraction stopped."
+
+
+def test_the_questions_are_answered_before_the_folder_is_written_to(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    """Every box is closed before the worker starts, so the thread never asks.
+
+    The questions are watched from the moment the extraction is asked for: an
+    answer given while a file is being written would be a question too late,
+    and a thread that is writing has no business opening a box of its own.
+    """
+    already_there(tmp_path, "kuid 303030 10091.cdp")
+    overwrite.press = [BUTTONS.Yes]
+    picks.choose = [str(tmp_path)]
+
+    five_st.extract_all()
+
+    assert len(overwrite.asked) == 1, "asked before the run was started"
+    wait_for_extraction(five_st, qapp)
+    assert read_assets(tmp_path / "kuid 303030 10091.cdp")
+
+
 def test_one_asset_extracted_from_the_menu_goes_to_the_file_it_is_named(
     five_st, picks, tmp_path
 ):
@@ -2545,14 +2730,12 @@ def test_the_settings_dialog_writes_what_is_on_screen_when_OK_is_pressed(qapp):
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
     dialog.pattern.setText("$username_$build")
     dialog.underscores.setChecked(True)
-    dialog.policy.setCurrentIndex(dialog.policy.findData("skip"))
     the_ok_button(dialog).click()
 
     assert json.loads(kept.settings_file().read_text(encoding="utf-8")) == {
         "file_name_pattern": "$username_$build",
         "file_use_underscores": True,
         "file_use_kuid2": False,
-        "file_save_policy": "skip",
     }
 
 

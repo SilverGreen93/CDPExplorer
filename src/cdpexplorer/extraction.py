@@ -5,6 +5,11 @@ came from - so a pack is read once however many assets are taken out of it -
 name each one the way it was asked to be named, and write it, keeping or
 replacing whatever was already there.
 
+Asking a person about a file that is already there is not one of those steps:
+a caller that can ask, asks first and hands the answers in as ``answers``, and a
+caller that cannot - the command line - says what to do with its ``--on-existing``
+switch.  Either way this is the same run of writes.
+
 Nothing here knows about windows or terminals.  :func:`extract_to` reports
 through two callables, ``progress`` for "how far along are you" and ``stop`` for
 "are we still wanted", which is what lets the GUI drive it from a thread and the
@@ -19,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from .asset import Asset
-from .chump import ChumpError, SavePolicy, extract_assets, write_asset
+from .chump import ChumpError, SavePolicy, extract_assets, target_path, write_asset
 from .filenames import NameStyle, export_name
 
 __all__ = ["ExtractionReport", "extract_to"]
@@ -54,13 +59,21 @@ def extract_to(
     directory: str | Path,
     style: NameStyle | None = None,
     policy: SavePolicy = SavePolicy.RENAME,
+    answers: dict[Path, SavePolicy] | None = None,
     progress: Callable[[int, int], None] | None = None,
     stop: Callable[[], bool] | None = None,
 ) -> ExtractionReport:
     """Write ``assets`` into ``directory`` as one CDP file each.
 
     :param style: how to name the files; the default is the kuid alone.
-    :param policy: what to do when a file of that name is already there.
+    :param policy: what to do when a file of that name is already there and
+        nobody has been asked about it.
+    :param answers: what a person said about the files that were already there,
+        as ``{file: SavePolicy.OVERWRITE}`` for the ones to replace and
+        ``SavePolicy.SKIP`` for the ones to leave alone.  Those files are named
+        as :func:`cdpexplorer.chump.target_path` names them.  An answer is spent
+        on the asset it was asked for: a second asset after it that wants the
+        same name falls back to ``policy``, which keeps both files.
     :param progress: called as ``progress(done, total)`` after each asset.
     :param stop: called before each asset; when it says True the run ends early,
         with the files already written left where they are.
@@ -68,6 +81,7 @@ def extract_to(
     style = style or NameStyle()
     report = ExtractionReport()
     where = Path(directory)
+    asked = dict(answers or {})
 
     by_source: "OrderedDict[Path, list[Asset]]" = OrderedDict()
     for asset in assets:
@@ -91,8 +105,13 @@ def extract_to(
         for asset, data in packed:
             if stop and stop():
                 break
+            base = export_name(asset, where, style)
+            # an answer is spent on the asset it was given for: a second asset
+            # wanting the same name is a question nobody has answered yet, and
+            # the safe answer to that one is to keep both files
+            chosen = asked.pop(target_path(base), policy)
             try:
-                written = write_asset(data, export_name(asset, where, style), policy)
+                written = write_asset(data, base, chosen)
             except OSError as exc:
                 report.problems.append((asset, f"{asset.kuid_text}: {exc}"))
                 written = None

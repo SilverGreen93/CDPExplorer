@@ -1,9 +1,12 @@
-"""Settings: what an extracted asset's file is called, and when it is kept.
+"""Settings: what an extracted asset's file is called.
 
-There is very little to set, so there is no tabbed wall of options: one
-pattern, two ticks and one choice about collisions, with the example name
-right under the pattern box - the point of the box is seeing the name the
-pattern makes as you type it.
+There is very little to set, so there is no tabbed wall of options: one pattern
+and two ticks, with the example name right under the pattern box - the point of
+the box is seeing the name the pattern makes as you type it.
+
+What happens when the file is already there is not here: the window asks about
+that file when an extraction runs into one, so the answer is given at the moment
+it is needed rather than remembered from some earlier run.
 
 The pattern is plain text with placeholders written into it: ``$kuid``,
 ``$username`` and ``$build`` stand for those details of the asset, and
@@ -15,7 +18,6 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -28,19 +30,11 @@ from PyQt6.QtWidgets import (
 )
 
 from ..asset import Asset
-from ..chump import SavePolicy
 from ..filenames import DEFAULT_PATTERN, PLACEHOLDERS, NameStyle, export_name
 from ..kuid import Kuid
 from ..settings import Settings
 
 __all__ = ["SettingsDialog"]
-
-#: how each save policy is described to a person, rather than by its key
-_POLICY_LABELS = {
-    SavePolicy.RENAME.value: "Add a number and keep both",
-    SavePolicy.OVERWRITE.value: "Overwrite the file",
-    SavePolicy.SKIP.value: "Skip the file",
-}
 
 #: an asset made up to name, so the example says something without a file open
 _SAMPLE = Asset(
@@ -94,11 +88,6 @@ class SettingsDialog(QDialog):
         self.kuid2.setChecked(self.settings.use_kuid2)
         self.kuid2.stateChanged.connect(self._update_example)
 
-        self.policy = QComboBox(self)
-        for key, label in _POLICY_LABELS.items():
-            self.policy.addItem(label, key)
-        self._select_policy(self.settings.save_policy)
-
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
         )
@@ -107,8 +96,6 @@ class SettingsDialog(QDialog):
         layout.addWidget(name_group)
         layout.addWidget(self.underscores)
         layout.addWidget(self.kuid2)
-        layout.addWidget(QLabel("If a file of that name is already there:", self))
-        layout.addWidget(self.policy)
         layout.addWidget(buttons)
 
         # the layout's own size is cramped; take a third more width than it
@@ -126,10 +113,6 @@ class SettingsDialog(QDialog):
         """The pattern on screen; a blank one still has to name something."""
         return self.pattern.text().strip() or DEFAULT_PATTERN
 
-    def _select_policy(self, key: str) -> None:
-        index = self.policy.findData(key)
-        self.policy.setCurrentIndex(index if index >= 0 else 0)
-
     def _update_example(self) -> None:
         """Show what the sample asset would be called under the pattern on screen."""
         style = NameStyle(
@@ -144,5 +127,4 @@ class SettingsDialog(QDialog):
         self.settings.file_name_pattern = self._chosen_pattern()
         self.settings.use_underscores = self.underscores.isChecked()
         self.settings.use_kuid2 = self.kuid2.isChecked()
-        self.settings.save_policy = str(self.policy.currentData())
         self.accept()

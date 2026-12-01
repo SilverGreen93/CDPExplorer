@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from cdpexplorer.asset import Asset
-from cdpexplorer.chump import SavePolicy, read_assets
+from cdpexplorer.chump import SavePolicy, read_assets, target_path
 from cdpexplorer.extraction import ExtractionReport, extract_to
 from cdpexplorer.filenames import NameStyle
 from cdpexplorer.kuid import Kuid
@@ -221,6 +221,54 @@ def test_a_skipped_asset_is_counted_and_not_written(tmp_path):
     assert report.saved == 0
     assert report.skipped == len(chosen)
     assert report.written == []
+
+
+# ---------------------------------------------------------------------------
+# what a person was asked about, and answered, before the run started
+# ---------------------------------------------------------------------------
+def test_a_file_somebody_agreed_to_replace_is_replaced(tmp_path):
+    taken = tmp_path / "kuid 393457 13.cdp"
+    taken.write_bytes(b"old bytes")
+
+    report = extract_to(
+        assets_of("wozek lxd2"), tmp_path, answers={target_path(taken): SavePolicy.OVERWRITE}
+    )
+
+    assert (report.saved, report.skipped) == (1, 0)
+    assert read_assets(taken)[0].kuid_text == "<kuid:393457:13>"
+
+
+def test_a_file_somebody_declined_to_replace_is_left_alone(tmp_path):
+    taken = tmp_path / "kuid 393457 13.cdp"
+    taken.write_bytes(b"old bytes")
+
+    report = extract_to(
+        assets_of("wozek lxd2"), tmp_path, answers={target_path(taken): SavePolicy.SKIP}
+    )
+
+    assert (report.saved, report.skipped) == (0, 1)
+    assert taken.read_bytes() == b"old bytes"
+    assert list(tmp_path.iterdir()) == [taken], "and no numbered copy beside it"
+
+
+def test_an_answer_covers_one_asset_and_not_the_next_one_wanting_the_same_name(tmp_path):
+    """One asset out of two files, into a folder that already holds that name.
+
+    The file standing there was asked about, and agreed to: the second asset
+    that wants the same name is a question nobody has answered, and the answer
+    to a question nobody asked is the one that keeps both files.
+    """
+    chosen = read_assets(SAMPLES / "5kuids.cdp")[:1] + read_assets(SAMPLES / "5kuids.cmpa")[:1]
+    taken = tmp_path / "kuid 303030 10091.cdp"
+    taken.write_bytes(b"old bytes")
+
+    extract_to(chosen, tmp_path, answers={target_path(taken): SavePolicy.OVERWRITE})
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091 (1).cdp",
+        "kuid 303030 10091.cdp",
+    ]
+    assert read_assets(taken)[0].kuid_text == "<kuid:303030:10091>"
 
 
 # ---------------------------------------------------------------------------
