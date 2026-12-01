@@ -38,7 +38,6 @@ from PyQt6.QtWidgets import (
 from .. import export
 from ..asset import Asset
 from ..chump import ChumpError, SavePolicy, extract_assets, read_assets, write_asset
-from ..export import write_csv
 from ..filenames import NameStyle, export_name
 from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
@@ -171,21 +170,29 @@ class CdpWindow(QMainWindow):
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         self._add(file_menu, "&Open file...", QKeySequence.StandardKey.Open, self.add_files)
-        self._add(file_menu, "Export as &CSV...", "Ctrl+E", self.export_csv)
-        # the whole pack, which is a thing to do to a file rather than to an
-        # asset picked out of one
-        self._add(file_menu, "Extract &all as CDPs...", "Ctrl+A", self.extract_all)
-        file_menu.addSeparator()
         self._add(file_menu, "&Close all", "Ctrl+W", self.close_all)
-        self._add(file_menu, "E&xit", QKeySequence.StandardKey.Quit, self.close)
+        file_menu.addSeparator()
+        # everything below the line is asked about the opened packs as a whole -
+        # the root of the tree - whatever the listing happens to have selected,
+        # because somebody at the File menu is working with files, not rows
+        self._add(file_menu, "Export &KUID list...", None, self.export_all_kuids)
+        self._add(file_menu, "Export &Asset list...", None, self.export_all_names)
+        self._add(file_menu, "Export Asset &details...", "Ctrl+E", self.export_all_details)
+        file_menu.addSeparator()
+        self._add(file_menu, "Extract as &individual CDPs...", "Ctrl+X", self.extract_all)
+        file_menu.addSeparator()
+        self._add(file_menu, "E&xit", "Alt+F4", self.close)
 
         edit_menu = self.menuBar().addMenu("&Edit")
+        # the same rule as the File menu: the whole listing, every pack
         self._add(edit_menu, "Copy &KUID list", "Ctrl+K", self.copy_kuid_list)
-        self._add(edit_menu, "Copy asset &list", "Ctrl+L", self.copy_asset_list)
+        self._add(edit_menu, "Copy Asset &list", "Ctrl+L", self.copy_asset_list)
+        self._add(edit_menu, "Copy Asset &details", None, self.copy_all_rows)
         edit_menu.addSeparator()
         self._add(edit_menu, "Setting&s...", "Ctrl+,", self.open_settings)
 
-        self._build_asset_commands(self.menuBar().addMenu("&Asset"))
+        self._asset_menu = self.menuBar().addMenu("&Asset")
+        self._build_asset_commands(self._asset_menu)
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
@@ -208,12 +215,16 @@ class CdpWindow(QMainWindow):
         The Asset menu is the context menu: the same items, the same words, the
         same shortcuts printed beside them, because both places are filled from
         the two lists written here.  Which half the Asset menu shows follows
-        the listing - one asset picked out, or a run of them - and the three
-        keys are written on both halves, on the item of each half that does the
-        same thing: Ctrl+C a kuid or a list of them, Ctrl+I the kuid and name of
-        one asset or of every asset in the run, Ctrl+X one file or a folder of
-        them.  Only one half is ever shown, so the two items sharing a key never
-        compete for the key: what is on screen is what the key does.
+        the listing - one asset picked out, or a run of them - and the two keys
+        are written on both halves, on the item of each half that does the same
+        thing: Ctrl+C a kuid or a list of them, Ctrl+I the kuid and name of one
+        asset or of every asset in the run.  Only one half is ever shown, so the
+        two items sharing a key never compete for the key: what is on screen is
+        what the key does.
+
+        Extracting has no shortcut here: Ctrl+X belongs to the File menu's
+        "Extract as individual CDPs...", which is the same work asked about the
+        opened packs as a whole, and one key cannot mean two things at once.
 
         A ``None`` in a group is the line between its copies and the rest.  The
         item both halves have, "Copy Asset details", is written twice: a menu
@@ -225,7 +236,7 @@ class CdpWindow(QMainWindow):
             self._asset_action("Copy &Asset", "Ctrl+I", self._copy_line),
             self._asset_action("Copy Asset &details", None, self._copy_rows),
             None,
-            self._asset_action("E&xtract as individual CDP...", "Ctrl+X", self._extract_these),
+            self._asset_action("E&xtract as individual CDP...", None, self._extract_these),
         ]
         self._many_items = [
             self._asset_action("Copy &KUID list", "Ctrl+C", self._copy_kuid_list),
@@ -235,7 +246,7 @@ class CdpWindow(QMainWindow):
             self._asset_action("E&xport KUID list...", None, self._export_kuids),
             self._asset_action("Export &Asset list...", None, self._export_names),
             self._asset_action("Export Asset details...", None, self._export_rows),
-            self._asset_action("Extract as individual &CDPs...", "Ctrl+X", self._extract_these),
+            self._asset_action("Extract as individual &CDPs...", None, self._extract_these),
         ]
         self._one_shown = self._fill_asset_commands(menu, self._one_items)
         self._many_shown = self._fill_asset_commands(menu, self._many_items)
@@ -264,12 +275,15 @@ class CdpWindow(QMainWindow):
         return shown
 
     def _refresh_asset_commands(self) -> None:
-        """Show the Asset menu the half the listing asks for.
+        """Show the Asset menu the half the listing asks for, and name it for it.
 
         Hidden, not greyed out: an item that is not about what is selected
-        should not be there to be read at all.
+        should not be there to be read at all.  The menu's own word follows the
+        same rule - "Assets" over a run of rows, "Asset" over one - so the menu
+        bar says which of the two halves is coming before it is opened.
         """
         many = len(self._asked_about()) > 1
+        self._asset_menu.setTitle("&Assets" if many else "&Asset")
         for item in self._one_shown:
             item.setVisible(not many)
         for item in self._many_shown:
@@ -414,38 +428,23 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     # taking things away
     # ------------------------------------------------------------------
-    def export_csv(self) -> None:
-        """Write the whole listing, every pack, as a CSV file.
-
-        The whole nine columns, Filename included: a listing saved to disk has
-        no file tree beside it to say which pack a row came from.  The menu's
-        "Export Asset details" writes the eight the grid shows, because that
-        one is asked about rows that are sitting under their file's branch.
-        """
-        if not self.table.assets:
-            self.status_message("There is nothing to export.")
-            return
-        suggested = Path(self._last_folder()) / "assets.csv"
-        name, _ = QFileDialog.getSaveFileName(
-            self, "Export as CSV", str(suggested), _CSV_FILTER
-        )
-        if not name:
-            return
-        try:
-            write_csv(name, self.table.assets)
-        except OSError as exc:
-            self.status_message(f"Could not write {name}: {exc}")
-            QMessageBox.warning(self, DISPLAY_NAME, f"Could not write the CSV file:\n{exc}")
-            return
-        self.status_message(f"Wrote {name}.")
-
     def copy_kuid_list(self) -> None:
-        """Put every kuid on the clipboard, separated by commas."""
-        self._copy(self.table.kuid_list(), "kuid list")
+        """Edit menu: every kuid of every opened pack, in one comma-separated run."""
+        assets = self._whole_listing("copy")
+        if assets:
+            self._copy(export.kuid_list_text(assets), "kuid list")
 
     def copy_asset_list(self) -> None:
-        """Put one line per asset on the clipboard: kuid and name."""
-        self._copy(self.table.asset_list(), "asset list")
+        """Edit menu: one line per opened asset, its kuid and its name."""
+        assets = self._whole_listing("copy")
+        if assets:
+            self._copy(export.asset_list_text(assets), "asset list")
+
+    def copy_all_rows(self) -> None:
+        """Edit menu: every opened asset as CSV rows in the grid's columns."""
+        assets = self._whole_listing("copy")
+        if assets:
+            self._copy(_rows_of(assets), "asset details")
 
     def copy_kuid(self) -> None:
         """Put the asset's kuid on the clipboard."""
@@ -462,7 +461,12 @@ class CdpWindow(QMainWindow):
         self._copy(export.asset_line(asset), "asset")
 
     def _copy_rows(self) -> None:
-        """Put the assets on the clipboard as CSV rows, the grid's columns."""
+        """Put the assets on the clipboard as CSV rows, the grid's columns.
+
+        Those eight columns and no more, whatever the listing holds: a paste is
+        meant to line up with the grid, which has no Filename column either.  A
+        listing written to a file decides that column for itself.
+        """
         assets = self._asked_many()
         if assets:
             self._copy(_rows_of(assets), "asset details")
@@ -483,41 +487,80 @@ class CdpWindow(QMainWindow):
         QApplication.clipboard().setText(text)
         self.status_message(f"Copied the {what} to the clipboard.")
 
+    def _whole_listing(self, what: str) -> list[Asset]:
+        """Every asset that is open, which is what the File and Edit menus ask for.
+
+        Those menus work on the opened packs as a whole - the root of the tree
+        on the left - so what the listing has selected, and what the box above
+        it has hidden, does not change what they write.  Nothing open says so,
+        and writes nothing.
+        """
+        if not self.table.assets:
+            self.status_message(f"There is nothing to {what}.")
+            return []
+        return self.table.assets
+
     # ------------------------------------------------------------------
     # writing a listing out
     # ------------------------------------------------------------------
+    def export_all_kuids(self) -> None:
+        """File menu: the kuids of every opened pack."""
+        assets = self._whole_listing("export")
+        if assets:
+            self._write_kuids(assets)
+
+    def export_all_names(self) -> None:
+        """File menu: one line per opened asset."""
+        assets = self._whole_listing("export")
+        if assets:
+            self._write_names(assets)
+
+    def export_all_details(self) -> None:
+        """File menu: every opened asset as a CSV file."""
+        assets = self._whole_listing("export")
+        if assets:
+            self._write_rows(assets)
+
     def _export_kuids(self) -> None:
-        """Ask for a .txt file and write every kuid into it, one after another."""
+        """The asset commands' version: the kuids of what was asked about."""
         assets = self._asked_many()
         if assets:
-            self._write_listing(
-                "Export KUID list...", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets)
-            )
+            self._write_kuids(assets)
 
     def _export_names(self) -> None:
-        """Ask for a .txt file and write one line per asset into it."""
+        """The asset commands' version: one line per asset asked about."""
         assets = self._asked_many()
         if assets:
-            self._write_listing(
-                "Export Asset list...", "assets.txt", _TXT_FILTER, export.asset_list_text(assets)
-            )
+            self._write_names(assets)
 
     def _export_rows(self) -> None:
-        """Ask for a .csv file and write the rows with a header row above them.
-
-        The grid's eight columns, because this is asked about rows that are
-        sitting under their file's branch.  The File menu's Export as CSV writes
-        all nine, Filename included: a whole listing saved to disk has no tree
-        beside it to say where a row came from.
-        """
+        """The asset commands' version: the rows asked about as a CSV file."""
         assets = self._asked_many()
         if assets:
-            self._write_listing(
-                "Export Asset details...",
-                "assets.csv",
-                _CSV_FILTER,
-                export.csv_rows_text(assets, header=True),
-            )
+            self._write_rows(assets)
+
+    def _write_kuids(self, assets: list[Asset]) -> None:
+        """Ask for a .txt file and write every kuid into it, one after another."""
+        self._write_listing("Export KUID list...", "kuids.txt", _TXT_FILTER, export.kuid_list_text(assets))
+
+    def _write_names(self, assets: list[Asset]) -> None:
+        """Ask for a .txt file and write one line per asset into it."""
+        self._write_listing("Export Asset list...", "assets.txt", _TXT_FILTER, export.asset_list_text(assets))
+
+    def _write_rows(self, assets: list[Asset]) -> None:
+        """Ask for a .csv file and write the rows with a header row above them.
+
+        The grid's eight columns, plus the Filename column at the end of a row
+        when the rows came from more than one pack.  That column answers "which
+        pack did this row come from", and it is worth writing only when a file of
+        these rows has more than one pack in it to tell apart: one pack open, or
+        one pack's branch asked about, and every line would say the same thing.
+        """
+        if len({asset.source for asset in assets}) > 1:
+            text = export.csv_text(assets)
+        else:
+            text = export.csv_rows_text(assets, header=True)
+        self._write_listing("Export Asset details...", "assets.csv", _CSV_FILTER, text)
 
     def _write_listing(self, title: str, stem: str, file_filter: str, text: str) -> None:
         """Ask for a file, starting where the listing points, and write into it."""

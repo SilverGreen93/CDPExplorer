@@ -16,6 +16,8 @@ test goes into ``tmp_path``.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import shutil
@@ -189,31 +191,50 @@ def test_the_window_calls_itself_by_the_name_a_person_reads(window):
     assert resources.DISPLAY_NAME == "CDP Explorer"
 
 
-def test_the_menus_hold_the_commands_the_old_program_had(window):
-    """Somebody who used the old version should find everything where they left it."""
+def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
+    """What each menu offers, in the order it offers it, separators included.
+
+    The File and Edit menus are about the opened packs as a whole; the Assets
+    menu is about what the listing points at, and moves with it.
+    """
     menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
     assert menus == ["File", "Edit", "Asset", "Help"]
 
-    items = {
-        action.text().replace("&", "")
-        for menu in window.menuBar().actions()
-        for action in menu.menu().actions()
-    }
-    for command in [
+    assert menu_entries(window, "File") == [
         "Open file...",
-        "Export as CSV...",
-        "Extract all as CDPs...",
         "Close all",
+        "---",
+        "Export KUID list...",
+        "Export Asset list...",
+        "Export Asset details...",
+        "---",
+        "Extract as individual CDPs...",
+        "---",
+        "Exit",
+    ]
+    assert menu_entries(window, "Edit") == [
         "Copy KUID list",
-        "Copy asset list",
-        "Settings...",
-        "Copy KUID",
-        "Copy Asset",
+        "Copy Asset list",
         "Copy Asset details",
-        "Extract as individual CDP...",
-        "About...",
-    ]:
-        assert command in items, command
+        "---",
+        "Settings...",
+    ]
+
+    assert menu_shortcuts(window, "File") == {
+        "Open file...": "Ctrl+O",
+        "Close all": "Ctrl+W",
+        "Export KUID list...": "",
+        "Export Asset list...": "",
+        "Export Asset details...": "Ctrl+E",
+        "Extract as individual CDPs...": "Ctrl+X",
+        "Exit": "Alt+F4",
+    }
+    assert menu_shortcuts(window, "Edit") == {
+        "Copy KUID list": "Ctrl+K",
+        "Copy Asset list": "Ctrl+L",
+        "Copy Asset details": "",
+        "Settings...": "Ctrl+,",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1024,10 +1045,15 @@ def test_copying_with_nothing_selected_says_so(five_st, qapp):
 # ---------------------------------------------------------------------------
 # the CSV export
 # ---------------------------------------------------------------------------
+def csv_header(path: Path) -> list[str]:
+    """The columns of a CSV file this program wrote, in order."""
+    return list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))[0]
+
+
 def test_the_listing_is_written_to_the_name_the_dialog_gave(five_st, picks, tmp_path):
     target = tmp_path / "assets.csv"
     picks.choose = [str(target)]
-    five_st.export_csv()
+    five_st.export_all_details()
 
     written = target.read_bytes().decode("utf-8")
     assert written.startswith("KUID,Username,Kind")
@@ -1040,10 +1066,10 @@ def test_the_export_dialog_starts_in_the_folder_of_the_file_that_was_opened(
 ):
     target = tmp_path / "assets.csv"
     picks.choose = [str(target)]
-    five_st.export_csv()
+    five_st.export_all_details()
 
     which, title, started_at, _ = picks.asked[0]
-    assert (which, title) == ("save", "Export as CSV")
+    assert (which, title) == ("save", "Export Asset details...")
     assert Path(started_at).parent == SAMPLES
     assert started_at.endswith("assets.csv")
 
@@ -1052,7 +1078,7 @@ def test_an_export_to_a_folder_that_refuses_the_file_says_so(five_st, picks, sai
     in_the_way = tmp_path / "in-the-way"
     in_the_way.mkdir()
     picks.choose = [str(in_the_way)]
-    five_st.export_csv()
+    five_st.export_all_details()
 
     assert said and said[0][0] == "warning"
     assert "Could not write" in five_st.lbl_status.text()
@@ -1060,15 +1086,84 @@ def test_an_export_to_a_folder_that_refuses_the_file_says_so(five_st, picks, sai
 
 def test_a_cancelled_export_writes_nothing(five_st, picks, tmp_path):
     picks.choose = [""]
-    five_st.export_csv()
+    five_st.export_all_details()
     assert list(tmp_path.iterdir()) == []
 
 
 def test_exporting_an_empty_listing_says_there_is_nothing_to_export(window, picks, tmp_path):
     picks.choose = [str(tmp_path / "assets.csv")]
-    window.export_csv()
+    window.export_all_details()
     assert not (tmp_path / "assets.csv").exists()
     assert "nothing to export" in window.lbl_status.text()
+
+
+def test_one_open_pack_is_written_without_the_filename_column(five_st, picks, tmp_path):
+    """One pack in the file, and the column would say the same on every line."""
+    target = tmp_path / "assets.csv"
+    picks.choose = [str(target)]
+    five_st.export_all_details()
+
+    assert csv_header(target) == list(GRID_COLUMNS)
+
+
+def test_two_open_packs_are_written_with_the_filename_column(two_packs, picks, tmp_path):
+    """More than one pack in the file, and a row needs saying where it came from."""
+    target = tmp_path / "assets.csv"
+    picks.choose = [str(target)]
+    two_packs.export_all_details()
+
+    assert csv_header(target) == list(COLUMNS)
+    rows = list(csv.reader(io.StringIO(target.read_text(encoding="utf-8"))))[1:]
+    # the column is the path the pack was opened from, which is as long as the
+    # folder it happened to sit in, so only its last part can be predicted here
+    assert {Path(row[-1]).name for row in rows} == {"5kuids.cdp", "wozek lxd2.cdp"}
+
+
+def test_the_filename_column_follows_the_file_not_the_choice_of_menu(
+    two_packs, picks, tmp_path
+):
+    """Ctrl+E, the File menu and the Assets menu all ask the same question.
+
+    The Assets menu is asked about a run of rows, and those rows came from two
+    packs, so the column goes in there too.
+    """
+    choose_rows(two_packs, 0, 5)
+    target = tmp_path / "via_assets.csv"
+    picks.choose = [str(target)]
+    asset_item(two_packs, "Export Asset details...").trigger()
+
+    assert csv_header(target) == list(COLUMNS)
+
+
+def test_one_file_s_branch_is_written_without_the_filename_column(
+    two_packs, monkeypatch, qapp, picks, tmp_path
+):
+    """A branch is one pack, however many packs are open beside it."""
+    on_screen(two_packs, qapp)
+    target = tmp_path / "one_pack.csv"
+    picks.choose = [str(target)]
+    items = menu_of(
+        two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5kuids.cdp")), monkeypatch
+    )
+
+    press(items, "Export Asset details...")
+
+    assert csv_header(target) == list(GRID_COLUMNS)
+
+
+def test_the_root_of_the_tree_is_written_with_the_filename_column(
+    two_packs, monkeypatch, qapp, picks, tmp_path
+):
+    """The root is every opened pack, so its listing says which is which."""
+    on_screen(two_packs, qapp)
+    target = tmp_path / "all_packs.csv"
+    picks.choose = [str(target)]
+    root = two_packs.file_tree.topLevelItem(0)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, root), monkeypatch)
+
+    press(items, "Export Asset details...")
+
+    assert csv_header(target) == list(COLUMNS)
 
 
 # ---------------------------------------------------------------------------
@@ -1390,13 +1485,43 @@ def window_menu(window, title: str) -> QMenu:
     )
 
 
+def menu_entries(window, title: str) -> list[str]:
+    """A menu's items in the order they hang, a separator written as ``---``."""
+    return [
+        "---" if action.isSeparator() else action.text().replace("&", "")
+        for action in window_menu(window, title).actions()
+    ]
+
+
+def menu_shortcuts(window, title: str) -> dict:
+    """A menu's items and the shortcut printed beside each, empty for none."""
+    return {
+        action.text().replace("&", ""): action.shortcut().toString()
+        for action in window_menu(window, title).actions()
+        if not action.isSeparator()
+    }
+
+
 def asset_menu(window) -> list:
-    """The Asset menu's items, without the half the listing does not ask for."""
+    """The Assets menu's items, without the half the listing does not ask for.
+
+    The menu calls itself "Asset" over one row and "Assets" over a run, which
+    is what it is being tested for as often as it is being read.
+    """
     return [
         action
-        for action in window_menu(window, "Asset").actions()
+        for action in window_menu(window, asset_menu_title(window)).actions()
         if not action.isSeparator() and action.isVisible()
     ]
+
+
+def asset_menu_title(window) -> str:
+    """What the Assets menu calls itself right now: "Asset" or "Assets"."""
+    return next(
+        action.text().replace("&", "")
+        for action in window.menuBar().actions()
+        if action.text().replace("&", "") in ("Asset", "Assets")
+    )
 
 
 def labels(actions) -> list[str]:
@@ -1880,14 +2005,14 @@ def test_the_shortcuts_are_written_on_the_items_that_take_them(five_st, qapp):
         "Copy KUID": "Ctrl+C",
         "Copy Asset": "Ctrl+I",
         "Copy Asset details": "",
-        "Extract as individual CDP...": "Ctrl+X",
+        "Extract as individual CDP...": "",
     }
 
 
 def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
-    """The same three keys, each on the item that does the same thing.
+    """The same two keys, each on the item that does the same thing.
 
-    Only one half of the Asset menu is ever on show, so the two items that
+    Only one half of the Assets menu is ever on show, so the two items that
     share a key are never there together to compete for it.
     """
     on_screen(five_st, qapp)
@@ -1900,13 +2025,58 @@ def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
         "Export KUID list...": "",
         "Export Asset list...": "",
         "Export Asset details...": "",
-        "Extract as individual CDPs...": "Ctrl+X",
+        "Extract as individual CDPs...": "",
     }
 
 
+def test_extracting_from_the_listing_has_no_shortcut_of_its_own(five_st, qapp):
+    """Ctrl+X was written here twice; it is the File menu's key now.
+
+    Two items answering to one key, one of them always on show, is one key that
+    cannot be trusted, so the Assets menu's extract items say nothing.
+    """
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+    assert menu_item(five_st, asset_menu_title(five_st), "Extract as individual CDP...").shortcut().isEmpty()
+
+    choose_rows(five_st, 0, 1)
+    assert menu_item(five_st, asset_menu_title(five_st), "Extract as individual CDPs...").shortcut().isEmpty()
+    assert menu_shortcuts(five_st, "File")["Extract as individual CDPs..."] == "Ctrl+X"
+
+
+def test_the_assets_menu_names_itself_for_what_is_selected(five_st, qapp):
+    """The bar says which menu is coming: one asset, or several."""
+    on_screen(five_st, qapp)
+    five_st.table.setCurrentCell(0, 0)
+    assert asset_menu_title(five_st) == "Asset"
+
+    choose_rows(five_st, 0, 1, 2)
+    assert asset_menu_title(five_st) == "Assets"
+
+    five_st.table.clearSelection()
+    five_st.table.setCurrentCell(3, 0)
+    assert asset_menu_title(five_st) == "Asset"
+
+    five_st.close_all()
+    assert asset_menu_title(five_st) == "Asset"
+
+
+def menu_item(window, title: str, label: str):
+    """One item of one of the window's menus, by the words a person reads.
+
+    Only the items on show count: a person cannot click the half of the Assets
+    menu the listing is not asking for.
+    """
+    return next(
+        action
+        for action in window_menu(window, title).actions()
+        if not action.isSeparator() and action.isVisible() and action.text().replace("&", "") == label
+    )
+
+
 def asset_item(window, label: str):
-    """One item of the Asset menu, by the words a person reads."""
-    return next(action for action in asset_menu(window) if action.text().replace("&", "") == label)
+    """One item of the Assets menu, by the words a person reads."""
+    return menu_item(window, asset_menu_title(window), label)
 
 
 def test_an_Asset_menu_item_works_on_the_rows_selected(five_st, qapp):
@@ -1980,33 +2150,30 @@ def test_the_asset_shortcut_copies_that_asset_s_kuid_and_name(five_st, qapp):
     assert qapp.clipboard().text() == "<kuid:303030:10091> Al_trava_1"
 
 
-def test_the_extract_shortcut_asks_for_the_file_to_write(five_st, qapp, picks, tmp_path):
-    on_screen(five_st, qapp)
-    five_st.table.setCurrentCell(0, 0)
-    picks.choose = [str(tmp_path / "one.cdp")]
+def test_the_extract_shortcut_writes_every_opened_pack(two_packs, qapp, picks, tmp_path):
+    """Ctrl+X is the File menu's command, so a row picked out changes nothing.
 
-    type_shortcut(qapp, five_st, Qt.Key.Key_X)
-
-    assert (tmp_path / "one.cdp").exists()
-
-
-def test_the_whole_pack_is_extracted_from_the_File_menu(five_st, qapp, picks, tmp_path):
-    """Ctrl+A belongs with the file, not with one asset picked out of it."""
-    on_screen(five_st, qapp)
-    assert [
-        action.text().replace("&", "")
-        for action in window_menu(five_st, "File").actions()
-        if not action.isSeparator()
-    ] == [
-        "Open file...",
-        "Export as CSV...",
-        "Extract all as CDPs...",
-        "Close all",
-        "Exit",
-    ]
-
+    The key used to be written on the Assets menu's extract item as well, and
+    over one row it asked for a single file; it belongs to the file now, and one
+    pack's worth or six, it asks for the folder they are all written into.
+    """
+    on_screen(two_packs, qapp)
+    two_packs.table.setCurrentCell(0, 0)
     picks.choose = [str(tmp_path)]
-    type_shortcut(qapp, five_st, Qt.Key.Key_A)
+
+    type_shortcut(qapp, two_packs, Qt.Key.Key_X)
+    wait_for_extraction(two_packs, qapp)
+
+    assert picks.asked[-1][0] == "folder", "the folder dialog, not the one-file dialog"
+    assert len(list(tmp_path.iterdir())) == 6
+
+
+def test_the_whole_listing_is_extracted_from_the_File_menu(five_st, qapp, picks, tmp_path):
+    """The File menu's extract item, clicked rather than keyed."""
+    on_screen(five_st, qapp)
+    picks.choose = [str(tmp_path)]
+
+    menu_item(five_st, "File", "Extract as individual CDPs...").trigger()
     wait_for_extraction(five_st, qapp)
 
     assert len(list(tmp_path.iterdir())) == 5
@@ -2036,18 +2203,64 @@ def test_the_asset_shortcut_copies_a_run_of_rows_one_per_line(five_st, qapp):
     )
 
 
-def test_the_extract_shortcut_asks_for_the_folder_a_run_is_written_in(
-    five_st, qapp, picks, tmp_path
+def test_the_file_menu_lists_every_opened_pack_whatever_is_selected(
+    two_packs, picks, tmp_path
 ):
-    """Ctrl+X over a run asks for a folder, not for one file."""
-    on_screen(five_st, qapp)
-    choose_rows(five_st, 0, 1, 2)
+    """A run of rows picked out is the Assets menu's business, not the File's.
+
+    The listing is narrowed by a filter as well, to say the same thing there:
+    the File menu is about the opened packs, which is the root of the tree.
+    """
+    choose_rows(two_packs, 0, 1)
+    two_packs.filter_bar.filter_field.setText("track")
+    kuids, names = tmp_path / "kuids.txt", tmp_path / "assets.txt"
+    picks.choose = [str(kuids), str(names)]
+
+    menu_item(two_packs, "File", "Export KUID list...").trigger()
+    menu_item(two_packs, "File", "Export Asset list...").trigger()
+
+    assert kuids.read_text(encoding="utf-8").count(",") == 5
+    assert len(names.read_text(encoding="utf-8").splitlines()) == 6
+
+
+def test_the_edit_menu_copies_every_opened_pack_whatever_is_selected(
+    two_packs, qapp
+):
+    """The same rule on the clipboard: all six lines, not the two rows picked."""
+    choose_rows(two_packs, 0, 1)
+
+    menu_item(two_packs, "Edit", "Copy Asset details").trigger()
+
+    rows = list(csv.reader(io.StringIO(qapp.clipboard().text())))
+    assert len(rows) == 6
+    assert rows[0][0] == "<kuid:303030:10091>"
+
+
+def test_an_empty_listing_is_not_written_and_not_asked_for(window, picks):
+    """Nothing open says so once, and does not open a dialog to find out."""
+    for label in ("Export KUID list...", "Export Asset list...", "Export Asset details..."):
+        menu_item(window, "File", label).trigger()
+
+    assert picks.asked == []
+    assert window.lbl_status.text() == "There is nothing to export."
+
+
+def test_an_empty_listing_is_not_copied(window, qapp):
+    """The clipboard of an empty listing is left exactly as it was."""
+    qapp.clipboard().setText("left alone")
+    for label in ("Copy KUID list", "Copy Asset list", "Copy Asset details"):
+        menu_item(window, "Edit", label).trigger()
+
+    assert qapp.clipboard().text() == "left alone"
+    assert window.lbl_status.text() == "There is nothing to copy."
+
+
+def test_the_file_menu_extract_of_an_empty_listing_says_there_is_nothing(window, picks, tmp_path):
     picks.choose = [str(tmp_path)]
+    menu_item(window, "File", "Extract as individual CDPs...").trigger()
 
-    type_shortcut(qapp, five_st, Qt.Key.Key_X)
-    wait_for_extraction(five_st, qapp)
-
-    assert len(list(tmp_path.iterdir())) == 3
+    assert window.worker is None
+    assert "There is nothing to extract." in window.lbl_status.text()
 
 
 # ---------------------------------------------------------------------------

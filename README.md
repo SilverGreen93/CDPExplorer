@@ -145,36 +145,43 @@ Add packs as many times as you like - the listing grows, and the tree down the
 left says which pack each row came from. Nothing is written to disk unless a
 menu item asks for it.
 
-- **File**: Open file... (Ctrl+O), Export as CSV... (Ctrl+E), Extract all as
-  CDPs... (Ctrl+A) - every asset on the listing, one file each, into a folder you
-  name - Close all (Ctrl+W), Exit. The open dialog leads with *All supported
-  files (`*.cdp *.cdp2 *.chump`)* and then offers the three kinds apart. A
-  `.cdp`, `.cdp2` or `.chump` dropped anywhere on the window is the same as Open
-  file..., and a pack named on the command line is read before the window even
-  appears, which is what "Open with CDP Explorer" does.
-- **Edit**: Copy KUID list (Ctrl+K) and Copy asset list (Ctrl+L) put the whole
-  listing on the clipboard - one comma-separated run of kuids, or one line per
-  asset; Settings... (Ctrl+,).
-- **Asset** is the menu a right click shows, filled from the same list of
-  commands, so the words and the shortcuts are the same in both places. One row
-  picked out gives that asset's items - Copy KUID (Ctrl+C), Copy Asset (kuid and
-  name together, Ctrl+I), Copy Asset details (the row as CSV text) and Extract as
-  individual CDP... (Ctrl+X), which asks for one file to write and offers both
-  `*.cdp` and `*.cdp2` - one container under either ending, and the ending you
-  type is the ending that gets written. Only a loose `.chump` cannot be written,
-  so a name ending that way comes out as `.cdp`. A run of rows
-  gives the listing's items instead: the same three copies for the whole group,
-  with the same three keys on them - Ctrl+C the kuids of every row picked, Ctrl+I
-  the kuid and name of each, one per line, Ctrl+X the whole run as one `.cdp`
-  each into a folder - then Export KUID list... and Export Asset list... to a
-  `.txt` you name, Export Asset details... to a `.csv` with a header row, and
-  Extract as individual CDPs... to a folder. The half on show follows the
-  selection, and each of the three keys is written on the item of that half that
-  does the same thing, so Ctrl+C copies one kuid for one row and a list of them
-  for a run; the hidden half stays quiet, and the grid's own Ctrl+C for copying
-  cells is not reached. A double-click on a row opens that asset's branch in the
-  tree, its folders with it, so everything the asset holds is in sight - it
-  writes nothing and asks for no name.
+- **File**: Open file... (Ctrl+O), Close all (Ctrl+W); below a line, Export
+  KUID list..., Export Asset list... and Export Asset details... (Ctrl+E); below
+  another line, Extract as individual CDPs... (Ctrl+X) - every asset on the
+  listing, one file each, into a folder you name; then Exit (Alt+F4). Everything
+  under the first line works on the opened packs as a whole - the root of the
+  tree on the left - so whatever the listing has selected, and whatever the two
+  filter boxes have hidden, does not change what is written. The open dialog
+  leads with *All supported files (`*.cdp *.cdp2 *.chump`)* and then offers the
+  three kinds apart. A `.cdp`, `.cdp2` or `.chump` dropped anywhere on the window
+  is the same as Open file..., and a pack named on the command line is read
+  before the window even appears, which is what "Open with CDP Explorer" does.
+- **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
+  details - the whole listing again, in the three shapes the Assets menu copies
+  it in: one run of kuids, one line per asset, or CSV rows in the grid's
+  columns; then Settings... (Ctrl+,).
+- **Assets**, calling itself **Asset** while one row is picked out, is the menu
+  a right click shows, filled from the same list of commands, so the words and
+  the shortcuts are the same in both places - and the word in the bar says which
+  half is coming before it is opened. One row picked out gives that asset's items
+  - Copy KUID (Ctrl+C), Copy Asset (kuid and name together, Ctrl+I), Copy Asset
+  details (the row as CSV text) and Extract as individual CDP..., which asks for
+  one file to write and offers both `*.cdp` and `*.cdp2` - one container under
+  either ending, and the ending you type is the ending that gets written. Only a
+  loose `.chump` cannot be written, so a name ending that way comes out as
+  `.cdp`. A run of rows gives the listing's items instead: the same three copies
+  for the whole group, with the same two keys on them - Ctrl+C the kuids of every
+  row picked, Ctrl+I the kuid and name of each, one per line - then Export KUID
+  list... and Export Asset list... to a `.txt` you name, Export Asset details...
+  to a `.csv` with a header row, and Extract as individual CDPs... to a folder.
+  The half on show follows the selection, and each of the two keys is written on
+  the item of that half that does the same thing, so Ctrl+C copies one kuid for
+  one row and a list of them for a run; the hidden half stays quiet, and the
+  grid's own Ctrl+C for copying cells is not reached. Extracting has no key of
+  its own here: Ctrl+X is the File menu's, and it asks about every opened pack
+  rather than the rows picked out. A double-click on a row opens that asset's
+  branch in the tree, its folders with it, so everything the asset holds is in
+  sight - it writes nothing and asks for no name.
 - A right click asks about whatever is under the cursor: one row gets that
   asset's items, several rows get the listing's. The tree answers at its root, at
   a file and at an asset's kuid - and a file branch or the root always brings up
@@ -189,7 +196,11 @@ menu item asks for it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
   their widest entry needs; Era and Description you can resize by hand, and
   Description soaks up whatever width is left over. The grid has no Filename
-  column - a saved CSV still writes one, because a file has no tree beside it.
+  column. A saved CSV adds one when the rows it holds came from more than one
+  pack - `Export Asset details...` decides by the rows it was given, whichever
+  menu it came from, and the rows the File menu gives it are every opened pack -
+  and leaves it out when they all came from one pack, where it would say the same
+  thing on every line.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
   kuid the files and folders the asset carries, in the order the pack lists
@@ -263,7 +274,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         397 tests
+tests/                         408 tests
 tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

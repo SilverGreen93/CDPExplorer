@@ -20,7 +20,6 @@ __all__ = [
     "csv_rows_text",
     "csv_text",
     "kuid_list_text",
-    "write_csv",
     "write_listing",
 ]
 
@@ -33,10 +32,9 @@ def csv_text(assets: list[Asset]) -> str:
 def csv_rows_text(assets: list[Asset], header: bool = False) -> str:
     """The assets as CSV rows in the grid's columns, so a paste lines up.
 
-    The window's context menu copies and saves these: the grid shows no
-    Filename column, and neither does this.  A whole listing written to a file
-    (:func:`csv_text`) keeps the column, because a saved file has no file tree
-    beside it to say which pack a row came from.
+    The grid shows no Filename column, and neither does this.  A listing saved
+    to a file decides for itself whether that column is worth writing:
+    :func:`csv_text` is the same rows with it.
     """
     return _rows(assets, header=header, columns=GRID_COLUMNS)
 
@@ -50,11 +48,6 @@ def _rows(assets: list[Asset], header: bool, columns: tuple[str, ...]) -> str:
     for asset in assets:
         writer.writerow(asset.grid_row() if grid else asset.row())
     return buffer.getvalue()
-
-
-def write_csv(path: str | Path, assets: list[Asset]) -> Path:
-    """Write the listing to ``path`` as a CSV file, and return that path."""
-    return write_listing(path, csv_text(assets))
 
 
 def write_listing(path: str | Path, text: str) -> Path:
