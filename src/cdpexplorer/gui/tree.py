@@ -147,8 +147,17 @@ class FileTree(QTreeWidget):
             self._root.setHidden(False)
 
     def _file_branch(self, asset: Asset, expanded: bool = False) -> QTreeWidgetItem:
-        """The branch of the file an asset was read out of."""
+        """The branch of the file an asset was read out of.
+
+        A CMPA archive says more about itself in its header than a CDP does, and
+        the asset remembers what it said: the name comes back as
+        ``5kuids.cmpa (v0)`` or ``pack.cmpa (v1, b3.3)``, so the version the
+        archive was written with and the Trainz build that wrote it are visible
+        without opening anything.  A CDP has nothing to add and is left plain.
+        """
         name = asset.source.name if asset.source else "(unknown)"
+        if asset.file_note:
+            name = f"{name} ({asset.file_note})"
         branch = QTreeWidgetItem(self._root, [name])
         branch.setToolTip(0, str(asset.source))
         branch.setData(0, FILE_SOURCE_ROLE, str(asset.source))

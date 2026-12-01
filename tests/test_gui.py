@@ -64,14 +64,21 @@ from cdpexplorer.asset import (  # noqa: E402
     COL_KUID,
     COL_USERNAME,
     GRID_COLUMNS,
+    Asset,
 )
 from cdpexplorer.chump import extract_assets, read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui import open as reader_module  # noqa: E402
+from cdpexplorer.gui.tree import FileTree  # noqa: E402
 from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
+from cdpexplorer.kuid import Kuid  # noqa: E402
 
 SAMPLES = Path(__file__).parent / "test_files"
+
+#: the sample archive's branch in the tree: its name, then what its own header
+#: said it was - a version 0 archive, which has no Trainz build field
+CMPA_BRANCH = "5kuids.cmpa (v0)"
 
 
 def expected_text(name: str) -> str:
@@ -627,7 +634,7 @@ def test_an_archive_can_be_dropped_on_the_window(window):
 
 
 def test_the_tree_holds_an_archive_as_one_branch(named_cmpa):
-    pack = branch(named_cmpa, "5kuids.cmpa")
+    pack = branch(named_cmpa, CMPA_BRANCH)
 
     assert [text_of(pack.child(row)) for row in range(pack.childCount())] == [
         "<kuid:303030:10091>",
@@ -645,7 +652,7 @@ def test_the_files_an_archive_asset_holds_hang_under_its_kuid(named_cmpa):
     the same assets has them as the author left them, and the tree shows what
     the archive says, folders and all.
     """
-    asset_branch = branch(named_cmpa, "5kuids.cmpa").child(3)
+    asset_branch = branch(named_cmpa, CMPA_BRANCH).child(3)
     assert text_of(asset_branch) == "<kuid:5699:320014>"
 
     assert [text_of(asset_branch.child(row)) for row in range(asset_branch.childCount())] == [
@@ -682,10 +689,10 @@ def test_an_archive_and_the_pack_of_the_same_assets_are_two_branches(five_st):
     root = five_st.file_tree.topLevelItem(0)
     assert [text_of(root.child(row)) for row in range(root.childCount())] == [
         "5kuids.cdp",
-        "5kuids.cmpa",
+        CMPA_BRANCH,
     ]
 
-    picked(five_st, branch(five_st, "5kuids.cmpa"))
+    picked(five_st, branch(five_st, CMPA_BRANCH))
     assert five_st.lbl_count.text() == "5 of 10 assets."
 
 
@@ -703,7 +710,7 @@ def test_the_archive_s_own_branch_is_the_one_a_row_reveals(five_st, qapp):
 
     revealed = five_st.file_tree.currentItem()
     assert text_of(revealed) == "<kuid:303030:10091>"
-    assert text_of(revealed.parent()) == "5kuids.cmpa"
+    assert text_of(revealed.parent()) == CMPA_BRANCH
 
 
 def test_an_asset_of_an_archive_comes_out_as_a_cdp_file(named_cmpa, picks, tmp_path):
@@ -896,6 +903,26 @@ def test_the_tree_indents_its_levels_by_half_what_the_style_asks(window):
     """The names four levels down need the room the wide steps would take."""
     usual = QTreeWidget().indentation()
     assert window.file_tree.indentation() == usual // 2
+
+
+def test_a_tree_names_an_archive_by_what_its_header_said(qapp):
+    """The note the reader kept goes after the file's name, in brackets.
+
+    A version 1 archive says which Trainz build wrote it, which is a fact about
+    the file rather than about the assets inside it, and the tree is where a
+    person looking at five open packs would want it.
+    """
+    tree = FileTree()
+    tree.add_assets([
+        Asset(kuid=Kuid("<kuid:1:2>"), source=Path("test.cmpa"), file_note="v1, b3.3"),
+        Asset(kuid=Kuid("<kuid:1:3>"), source=Path("pack.cdp")),
+    ])
+    root = tree.topLevelItem(0)
+
+    assert [text_of(root.child(row)) for row in range(root.childCount())] == [
+        "test.cmpa (v1, b3.3)",
+        "pack.cdp",
+    ]
 
 
 def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_st):

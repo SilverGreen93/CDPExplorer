@@ -226,7 +226,12 @@ menu item asks for it.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
   kuid the files and folders the asset carries, in the order the file lists
-  them - an archive's own order, which is not always the pack's. A file's
+  them - an archive's own order, which is not always the pack's. A `.cmpa` says
+  something about itself after its name: `test.cmpa (v1, b3.3)` is the version
+  the archive was written with and the Trainz build that wrote it, read out of
+  the archive's own header. A version 0 archive shows `(v0)` alone, because that
+  header has no build field - what the assets inside it were built for is a
+  different number, and one per asset - and a `.cdp` is left plain. A file's
   branch is added shut, with only its name showing: a pack of a thousand assets
   would otherwise spill every one of them, and every file inside them, across
   the window the moment it opened. One click on the branch asks to see them, and
@@ -326,7 +331,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         488 tests
+tests/                         491 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

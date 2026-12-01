@@ -80,7 +80,7 @@ def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
     :func:`cdpexplorer.chump.read_assets`, which is what hands an archive here.
     """
     origin = source or Path("(memory)")
-    position = _records_at(data, origin)
+    position, note = _header(data, origin)
 
     assets: list[Asset] = []
     while position + RECORD_HEADER_SIZE <= len(data):
@@ -105,6 +105,7 @@ def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
         # the archive's index, not the asset's own tag: a legacy asset may
         # write its kuid as a bare number, and then the two do not agree
         asset.kuid = kuid
+        asset.file_note = note
         asset.tag_offset = position
         asset.tag_size = end - position
         assets.append(asset)
@@ -112,13 +113,19 @@ def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
     return assets
 
 
-def _records_at(data: bytes, source: Path) -> int:
-    """The byte the records start at, having checked the file header.
+def _header(data: bytes, source: Path) -> tuple[int, str]:
+    """The byte the records start at, and what the file header says it is.
 
-    The header's size field - the length the whole file should be - is what
-    lets the game's own reader refuse a truncated download outright.  Listing
-    is more useful the other way: the assets that were written are still there,
-    and they are walked until the records run out instead.
+    Checking the header is half of it: the size field - the length the whole file
+    should be - is what lets the game's own reader refuse a truncated download
+    outright.  Listing is more useful the other way: the assets that were written
+    are still there, and they are walked until the records run out instead.
+
+    The other half is the note, for the tree to write after the file's name: the
+    archive version, and on a version 1 header the Trainz build that wrote the
+    archive, so ``v1, b3.3``.  A version 1 header is the only one with a build
+    field, so a version 0 archive is named by its version alone - what the assets
+    inside it were built for is a different number, and one per asset.
     """
     magic = data[:len(CMPA_MAGIC)]
     if magic != CMPA_MAGIC:
@@ -132,7 +139,12 @@ def _records_at(data: bytes, source: Path) -> int:
         raise ChumpError(
             f"{source}: the file ends at byte {len(data)}, where the archive header was expected"
         )
-    return records_at
+
+    note = f"v{version}"
+    if version:
+        build = struct.unpack("<f", _read(data, 8, 12, source, "the Trainz build"))[0]
+        note += f", b{build:.1f}"
+    return records_at, note
 
 
 def _read(data: bytes, begin: int, end: int, source: Path, what: str) -> bytes:

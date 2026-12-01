@@ -57,6 +57,10 @@ class Asset:
     description: str = ""
     #: the CDP this asset was read out of
     source: Path = Path()
+    #: what that file's own header says it is: a CMPA archive's version and the
+    #: Trainz build that wrote it, ``v1, b3.3``.  Empty for a CDP, whose header
+    #: holds nothing worth showing; the tree writes it after the file's name
+    file_note: str = ""
     #: where the asset's container starts in that file, and how long it is,
     #: length field included: what to copy to write the asset out again
     tag_offset: int = 0

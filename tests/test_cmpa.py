@@ -197,6 +197,31 @@ def test_the_listing_keeps_the_path_it_was_given():
         assert asset.row()[COL_FILENAME] == str(ARCHIVE)
 
 
+def test_the_archive_says_its_version_and_the_build_that_wrote_it():
+    """What the header says about itself, kept for the tree to write after the name.
+
+    The sample archive is written with the version 0 header, which has no build
+    field at all, so its note is a version and nothing else.  A version 1 header
+    names the Trainz build that made the archive, and that is worth showing - it
+    is a number of the file, not one of the assets inside it.
+    """
+    for asset in read_assets(ARCHIVE):
+        assert asset.file_note == "v0"
+
+    written = archive_bytes(
+        (Kuid("<kuid:1:2>"), asset_document(Kuid("<kuid:1:2>"), "a signal box")),
+        version=1,
+        build=3.3,
+    )
+    assert read_archive_from(written, Path("test.cmpa"))[0].file_note == "v1, b3.3"
+
+
+def test_a_cdp_has_nothing_of_its_own_to_say():
+    """The note is an archive's; a pack's branch is its name and nothing more."""
+    for asset in read_assets(PACK):
+        assert asset.file_note == ""
+
+
 # ---------------------------------------------------------------------------
 # the archive and the pack, side by side
 # ---------------------------------------------------------------------------
