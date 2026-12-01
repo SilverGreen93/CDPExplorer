@@ -21,6 +21,8 @@ import io
 import json
 import os
 import shutil
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -50,10 +52,12 @@ from PyQt6.QtWidgets import (  # noqa: E402
 )
 
 from cdpexplorer import __version__  # noqa: E402
+from cdpexplorer import extraction as extraction_module  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
 from cdpexplorer.asset import COLUMNS, COL_ERA, GRID_COLUMNS  # noqa: E402
-from cdpexplorer.chump import read_assets  # noqa: E402
+from cdpexplorer.chump import extract_assets, read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
+from cdpexplorer.gui import open as reader_module  # noqa: E402
 from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 
@@ -90,7 +94,8 @@ def window(qapp):
 @pytest.fixture
 def five_st(window):
     """A window with the five-asset sample already opened in it."""
-    window.open_path(str(SAMPLES / "5kuids.cdp"))
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
     return window
 
 
@@ -174,6 +179,20 @@ def dropped(window, *paths: str) -> QDropEvent:
     )
     event.mime = data
     return event
+
+
+def wait_for_open(win) -> None:
+    """Let the reading run finish, and its answers reach the window.
+
+    Files are read on a thread of their own, so a test that wants the listing to
+    be filled has to wait for the run and then let the signals in, exactly as
+    :func:`wait_for_extraction` does for a run that writes.
+    """
+    assert win.worker is not None, "no reading run was started"
+    win.worker.wait(10000)
+    app = QApplication.instance()
+    assert app is not None
+    app.processEvents()
 
 
 # ---------------------------------------------------------------------------
@@ -269,16 +288,37 @@ def test_the_grid_has_no_filename_column(five_st):
 
 
 def test_opening_a_second_pack_adds_to_the_listing(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     assert five_st.table.rowCount() == 6
     assert five_st.lbl_count.text() == "6 assets."
+
+
+def test_a_pack_opened_afterwards_leaves_the_rows_already_on_screen(five_st):
+    """The listing is added to, not filled in again from the start.
+
+    The rows that were there are the same rows, and every row still knows which
+    asset it stands for: what a sort, a filter or an extraction picks up after a
+    new pack arrives is the same asset it picked up before it did.
+    """
+    held = [five_st.table.item(row, 0) for row in range(5)]
+
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
+
+    for row, item in enumerate(held):
+        assert five_st.table.item(row, 0) is item, f"row {row} was rebuilt"
+    assert five_st.table.asset_at(0).source.name == "5kuids.cdp"
+    assert five_st.table.asset_at(5).source.name == "wozek lxd2.cdp"
 
 
 def test_a_pack_that_cannot_be_read_says_why_and_lists_nothing(window, said, tmp_path):
     broken = tmp_path / "not-a-pack.cdp"
     broken.write_bytes(b"not a chump at all")
 
-    assert not window.open_path(str(broken))
+    window.open_paths([str(broken)])
+    wait_for_open(window)
+
     assert window.table.rowCount() == 0
     assert said[0][0] == "warning"
     assert "not a CDP file" in said[0][2]
@@ -287,12 +327,14 @@ def test_a_pack_that_cannot_be_read_says_why_and_lists_nothing(window, said, tmp
 
 def test_a_pack_named_on_the_command_line_is_opened_at_once(qapp):
     win = CdpWindow([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(win)
     assert win.table.rowCount() == 5
     win.close()
 
 
 def test_a_pack_that_is_not_there_is_reported_and_the_window_still_opens(qapp, said):
     win = CdpWindow(["no such pack.cdp"])
+    wait_for_open(win)
     assert win.table.rowCount() == 0
     assert said, "the reason still has to be said"
     win.close()
@@ -307,7 +349,8 @@ def test_a_pack_that_cannot_be_understood_names_itself_in_the_complaint(five_st,
     broken = tmp_path / "half a pack.cdp"
     broken.write_bytes((SAMPLES / "5kuids.cdp").read_bytes()[:1000])
 
-    assert five_st.open_path(str(broken)) is False
+    five_st.open_paths([str(broken)])
+    wait_for_open(five_st)
 
     assert "half a pack.cdp" in five_st.lbl_status.text()
     assert "half a pack.cdp" in said[-1][2]
@@ -317,6 +360,7 @@ def test_a_pack_that_cannot_be_understood_names_itself_in_the_complaint(five_st,
 def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
     picks.choose = [str(SAMPLES / "5kuids.cdp")]
     window.add_files()
+    wait_for_open(window)
 
     assert window.table.rowCount() == 5
     assert picks.asked[0][0] == "many"
@@ -326,6 +370,7 @@ def test_the_open_dialog_offers_every_kind_at_once_first(window, picks):
     """One entry for anything the window reads, then each kind on its own."""
     picks.choose = [str(SAMPLES / "5kuids.cdp")]
     window.add_files()
+    wait_for_open(window)
 
     entries = picks.asked[0][3].split(";;")
     label, _, patterns = entries[0].partition(" (")
@@ -356,11 +401,13 @@ def test_nothing_chosen_in_the_add_dialog_changes_nothing(window, picks):
 
 def test_a_file_can_be_dropped_on_the_window(window):
     window.dropEvent(dropped(window, SAMPLES / "5kuids.cdp"))
+    wait_for_open(window)
     assert window.table.rowCount() == 5
 
 
 def test_two_files_can_be_dropped_at_once(window):
     window.dropEvent(dropped(window, SAMPLES / "5kuids.cdp", SAMPLES / "wozek lxd2.cdp"))
+    wait_for_open(window)
     assert window.table.rowCount() == 6
 
 
@@ -372,6 +419,7 @@ def test_dropping_something_that_is_not_a_pack_does_nothing(window, five_st):
 def test_a_pack_named_cdp2_can_be_dropped_on_the_window(window):
     """A .cdp2 is a pack like any other, wherever it arrived from."""
     window.dropEvent(dropped(window, SAMPLES / "sig_shunt.cdp2"))
+    wait_for_open(window)
 
     assert window.table.rowCount() == 4
     assert window.lbl_status.text() == "4 assets from sig_shunt.cdp2."
@@ -388,7 +436,8 @@ def test_a_pack_named_cdp2_opens_like_a_pack_named_cdp(window, tmp_path):
     pack = tmp_path / "Content Dispatcher Pack.cdp2"
     shutil.copyfile(SAMPLES / "5kuids.cdp", pack)
 
-    window.open_path(str(pack))
+    window.open_paths([str(pack)])
+    wait_for_open(window)
 
     assert window.table.rowCount() == 5
     assert window.lbl_count.text() == "5 assets."
@@ -412,7 +461,8 @@ def named_cdp2(window):
     under that ending - so the window is reading a name it did not choose and a
     pack it did not write.
     """
-    window.open_path(str(SAMPLES / "sig_shunt.cdp2"))
+    window.open_paths([str(SAMPLES / "sig_shunt.cdp2")])
+    wait_for_open(window)
     return window
 
 
@@ -512,7 +562,8 @@ def named_cmpa(window):
     Manager Plus as one chump document per asset rather than one document for
     all five: a file this program did not write, in a shape the game never uses.
     """
-    window.open_path(str(SAMPLES / "5kuids.cmpa"))
+    window.open_paths([str(SAMPLES / "5kuids.cmpa")])
+    wait_for_open(window)
     return window
 
 
@@ -556,6 +607,7 @@ def test_an_archive_fills_the_columns_the_way_a_pack_does(named_cmpa):
 def test_an_archive_can_be_dropped_on_the_window(window):
     """A dropped archive is opened like a pack: the name is not the question."""
     window.dropEvent(dropped(window, SAMPLES / "5kuids.cmpa"))
+    wait_for_open(window)
 
     assert window.table.rowCount() == 5
     assert window.lbl_status.text() == "5 assets from 5kuids.cmpa."
@@ -610,7 +662,8 @@ def test_an_archive_and_the_pack_of_the_same_assets_are_two_branches(five_st):
     The archive is a copy of the pack's assets made by another program, so
     opening both puts every kuid in this sample on the listing twice.
     """
-    five_st.open_path(str(SAMPLES / "5kuids.cmpa"))
+    five_st.open_paths([str(SAMPLES / "5kuids.cmpa")])
+    wait_for_open(five_st)
 
     assert five_st.lbl_count.text() == "10 assets."
     root = five_st.file_tree.topLevelItem(0)
@@ -630,7 +683,8 @@ def test_the_archive_s_own_branch_is_the_one_a_row_reveals(five_st, qapp):
     settle which is meant.
     """
     on_screen(five_st, qapp)
-    five_st.open_path(str(SAMPLES / "5kuids.cmpa"))
+    five_st.open_paths([str(SAMPLES / "5kuids.cmpa")])
+    wait_for_open(five_st)
 
     five_st.table.doubleClicked.emit(five_st.table.model().index(5, 0))
 
@@ -788,7 +842,8 @@ def test_the_clear_button_empties_the_box_and_the_filter(five_st, qapp):
 def test_the_filter_survives_adding_another_file(five_st):
     """New rows fall under the filter that is already written in the box."""
     five_st.filter_bar.filter_field.setText("scenery")
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))  # a bogey
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])  # a bogey
+    wait_for_open(five_st)
     assert five_st.lbl_count.text() == "2 of 6 assets."
 
 
@@ -796,7 +851,8 @@ def test_clearing_the_listing_keeps_the_filter_written_in_the_box(five_st):
     five_st.filter_bar.filter_field.setText("track")
     five_st.close_all()
     assert five_st.filter_bar.filter_field.text() == "track"
-    five_st.open_path(str(SAMPLES / "5kuids.cdp"))
+    five_st.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(five_st)
     assert five_st.lbl_count.text() == "3 of 5 assets."
 
 
@@ -820,7 +876,8 @@ def test_the_tree_indents_its_levels_by_half_what_the_style_asks(window):
 
 
 def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     root = five_st.file_tree.topLevelItem(0)
     assert [text_of(root.child(i)) for i in range(root.childCount())] == [
         "5kuids.cdp",
@@ -829,7 +886,8 @@ def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_
 
 
 def test_each_file_branch_holds_its_assets_by_kuid(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     bogey_branch = five_st.file_tree.topLevelItem(0).child(1)
     assert [text_of(bogey_branch.child(i)) for i in range(bogey_branch.childCount())] == [
         "<kuid:393457:13>"
@@ -844,8 +902,30 @@ def test_each_file_branch_holds_its_assets_by_kuid(five_st):
     ]
 
 
+def test_a_pack_opened_afterwards_leaves_the_branches_already_opened(five_st):
+    """The tree is added to as well: a branch somebody opened stays open.
+
+    A rebuild would put every branch back shut and make every branch again,
+    which is the work of the whole listing for the sake of the one pack that is
+    new - and it would close what somebody had opened to look at.
+    """
+    first = five_st.file_tree.topLevelItem(0).child(0)
+    first.setExpanded(True)  # opened by hand
+    held = first.child(0)
+
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
+
+    assert first.isExpanded(), "the branch that was opened is still open"
+    assert first.child(0) is held, "and holds the same asset branches, not new ones"
+    fresh = five_st.file_tree.topLevelItem(0).child(1)
+    assert text_of(fresh) == "wozek lxd2.cdp"
+    assert not fresh.isExpanded(), "a pack that is new comes in shut"
+
+
 def test_an_asset_branch_holds_its_folders_and_files_in_the_packs_order(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     asset_branch = five_st.file_tree.topLevelItem(0).child(1).child(0)
     names = [text_of(asset_branch.child(i)) for i in range(asset_branch.childCount())]
     assert names == [
@@ -893,7 +973,8 @@ def test_opening_a_second_file_leaves_the_first_as_it_was_left(two_packs):
     """
     branch(two_packs, "5kuids.cdp").setExpanded(True)
 
-    two_packs.open_path(str(SAMPLES / "sig_shunt.cdp2"))
+    two_packs.open_paths([str(SAMPLES / "sig_shunt.cdp2")])
+    wait_for_open(two_packs)
 
     assert branch(two_packs, "5kuids.cdp").isExpanded()
     assert not branch(two_packs, "sig_shunt.cdp2").isExpanded()
@@ -941,7 +1022,8 @@ def test_the_two_boxes_say_which_half_of_the_window_each_one_reads(window):
 
 
 def test_the_files_filter_hides_the_file_it_does_not_name(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     five_st.tree_filter_bar.filter_field.setText("5kuids")
     root = five_st.file_tree.topLevelItem(0)
     assert not root.child(0).isHidden()
@@ -950,7 +1032,8 @@ def test_the_files_filter_hides_the_file_it_does_not_name(five_st):
 
 
 def test_naming_a_file_inside_an_asset_keeps_the_branch_to_it(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     five_st.tree_filter_bar.filter_field.setText("lxd2_shadow.im")
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     shadow = bogey.child(0)
@@ -962,7 +1045,8 @@ def test_naming_a_file_inside_an_asset_keeps_the_branch_to_it(five_st):
 
 
 def test_naming_a_folder_keeps_everything_hanging_under_it(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     five_st.tree_filter_bar.filter_field.setText("lxd2_shadow")
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     assert visible(bogey) == ["lxd2_shadow"]
@@ -980,7 +1064,8 @@ def test_the_files_filter_hides_a_whole_asset_that_is_not_named(five_st):
 
 
 def test_clearing_the_files_filter_bring_back_the_branches_as_they_were_opened(five_st):
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     bogey.setExpanded(True)  # opened by hand
     five_st.tree_filter_bar.filter_field.setText("black.tga")
@@ -993,7 +1078,8 @@ def test_clearing_the_files_filter_bring_back_the_branches_as_they_were_opened(f
 
 def test_the_files_filter_applies_to_a_file_opened_after_it_was_written(five_st):
     five_st.tree_filter_bar.filter_field.setText("wozek")
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     root = five_st.file_tree.topLevelItem(0)
     assert root.child(0).isHidden()
     assert not root.child(1).isHidden()
@@ -1012,7 +1098,8 @@ def test_the_files_filter_leaves_the_listing_alone(five_st):
 @pytest.fixture
 def two_packs(five_st):
     """A window with both samples open: the listing has six assets, two files."""
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     assert five_st.lbl_count.text() == "6 assets."
     return five_st
 
@@ -1098,14 +1185,16 @@ def test_a_picked_file_survives_a_sort(two_packs):
 def test_opening_a_file_bring_back_the_whole_listing(two_packs):
     """The pack just opened is the one the eyes want, so nothing is shut out."""
     picked(two_packs, branch(two_packs, "5kuids.cdp"))
-    two_packs.open_path(str(SAMPLES / "5kuids.cdp"))
+    two_packs.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(two_packs)
     assert two_packs.lbl_count.text() == "11 assets."
 
 
 def test_close_all_forgets_the_picked_file(two_packs):
     picked(two_packs, branch(two_packs, "5kuids.cdp"))
     two_packs.close_all()
-    two_packs.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    two_packs.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(two_packs)
     assert two_packs.lbl_count.text() == "1 assets."
 
 
@@ -1159,12 +1248,13 @@ def test_a_double_click_on_a_row_opens_that_asset_s_branch(five_st, qapp, picks)
     assert five_st.file_tree.currentItem() is branch
     assert visible(branch), "every file the asset holds is in sight"
     assert picks.asked == [], "a double click asks for nothing"
-    assert five_st.worker is None, "and starts no extraction"
+    assert not five_st.run_kind, "and starts no extraction"
 
 
 def test_a_double_click_opens_the_folders_under_the_asset_as_well(five_st, qapp):
     """A folder shut inside the asset is opened too, not just the asset."""
-    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(five_st)
     bogey = kuid_branch(five_st, "<kuid:393457:13>")
     folder = bogey.child(0)
     assert text_of(folder) == "lxd2_shadow"
@@ -1422,7 +1512,7 @@ def test_the_edit_menu_copy_spans_the_packs_it_copies(two_packs, qapp):
 # ---------------------------------------------------------------------------
 def wait_for_extraction(win, qapp) -> None:
     """Let the worker finish and its signals arrive."""
-    assert win.worker is not None
+    assert win.run_kind == "extracting", "no extraction was started"
     win.worker.wait(10000)
     qapp.processEvents()
 
@@ -1574,7 +1664,6 @@ def test_a_file_that_is_there_is_asked_about_before_anything_is_written(
     title, text, _ = overwrite.asked[0]
     assert title == "Already exists"
     assert text == "kuid 303030 10091.cdp already exists.\nOverwrite it?"
-    assert five_st.worker is not None
     assert read_assets(tmp_path / "kuid 303030 10091.cdp")[0].kuid_text == "<kuid:303030:10091>"
 
 
@@ -1659,7 +1748,7 @@ def test_cancel_stops_the_whole_extraction(five_st, picks, tmp_path, overwrite):
 
     five_st.extract_all()
 
-    assert five_st.worker is None, "no run was started at all"
+    assert not five_st.run_kind, "no run was started at all"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["kuid 303030 10091.cdp"]
     assert (tmp_path / "kuid 303030 10091.cdp").read_bytes() == b"old bytes"
     assert five_st.lbl_status.text() == "The extraction stopped."
@@ -1758,7 +1847,7 @@ def test_a_cdp2_name_already_taken_gets_a_number(five_st, picks, tmp_path):
 def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):
     picks.choose = [str(tmp_path)]
     window._extract_these()
-    assert window.worker is None
+    assert not window.run_kind
     assert "No asset is selected" in window.lbl_status.text()
 
 
@@ -1766,14 +1855,14 @@ def test_extracting_an_empty_listing_says_there_is_nothing(five_st, picks, tmp_p
     five_st.close_all()
     picks.choose = [str(tmp_path)]
     five_st.extract_all()
-    assert five_st.worker is None
+    assert not five_st.run_kind
     assert "nothing to extract" in five_st.lbl_status.text()
 
 
 def test_a_cancelled_folder_dialog_starts_nothing(five_st, picks, tmp_path):
     picks.choose = [""]
     five_st.extract_all()
-    assert five_st.worker is None
+    assert not five_st.run_kind
     assert list(tmp_path.iterdir()) == []
 
 
@@ -1781,7 +1870,8 @@ def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_
     """A pack listed a moment ago can be deleted before its assets are written."""
     copy = tmp_path / "copy.cdp"
     copy.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
-    window.open_path(str(copy))
+    window.open_paths([str(copy)])
+    wait_for_open(window)
     copy.unlink()
 
     out = tmp_path / "out"
@@ -1793,6 +1883,194 @@ def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_
     assert said and said[-1][0] == "warning"
     assert "copy.cdp" in said[-1][2]
     assert not out.exists() or not any(out.iterdir())
+
+
+# ---------------------------------------------------------------------------
+# the bar in the status line, and stopping a run
+# ---------------------------------------------------------------------------
+class _Slow:
+    """A reader and a packer that wait for the test before going on.
+
+    A run that is through in a millisecond cannot be stopped, and a bar that is
+    gone before it can be looked at cannot be read.  These hold a run at a file,
+    so the test can see the bar, press Cancel, and see what is left after.
+    """
+
+    def __init__(self) -> None:
+        #: the files the run reached, in the order it reached them
+        self.reached: list[str] = []
+        self._allow = threading.Semaphore(0)
+
+    def let_go(self, how_many: int = 99) -> None:
+        """Let ``how_many`` files through; enough by default to finish a run."""
+        for _ in range(how_many):
+            self._allow.release()
+
+    def wait_until_reached(self, qapp, how_many: int = 1, seconds: float = 5.0) -> None:
+        """Sit in the event loop until the run has reached ``how_many`` files.
+
+        The wait is bounded: a test that asks for a file the run was never going
+        to reach should say so, rather than sit there until the whole run of
+        tests is killed for it.
+        """
+        deadline = time.monotonic() + seconds
+        while len(self.reached) < how_many:
+            qapp.processEvents()
+            if time.monotonic() > deadline:
+                raise AssertionError(
+                    f"the run never reached as many files as {how_many}: {self.reached}"
+                )
+
+    def slow_read(self, path):
+        """One pack, read only when the test says so."""
+        self.reached.append(str(path))
+        self._allow.acquire()
+        return read_assets(path)
+
+    def slow_pack(self, source, assets):
+        """One pack's assets, packed only when the test says so."""
+        self.reached.append(str(source))
+        self._allow.acquire()
+        return extract_assets(source, assets)
+
+
+@pytest.fixture
+def slow(monkeypatch):
+    """Both runs held at each file: the reading of a pack, and the packing."""
+    gates = _Slow()
+    monkeypatch.setattr(reader_module, "read_assets", gates.slow_read)
+    monkeypatch.setattr(extraction_module, "extract_assets", gates.slow_pack)
+    yield gates
+    gates.let_go()  # a run still held at a file would outlive its window
+
+
+def wait_for_bar(qapp, win, value: int, seconds: float = 5.0) -> None:
+    """Let the event loop run until the bar in the status line reads ``value``.
+
+    What the run sent and what the window has taken in are two different moments:
+    a file is counted by the thread the moment it is read, and by the bar once the
+    signal has crossed over.  This waits for the crossing, and says so when it
+    never happens.
+    """
+    deadline = time.monotonic() + seconds
+    while win.progress.value() != value:
+        qapp.processEvents()
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the bar never reached {value}: {win.progress.value()}")
+
+
+def test_reading_files_shows_the_bar_and_a_button_to_stop_it(window, slow, qapp):
+    """The window keeps drawing, and says how far the reading has got."""
+    paths = [str(SAMPLES / "5kuids.cdp"), str(SAMPLES / "wozek lxd2.cdp")]
+    window.open_paths(paths)
+    slow.wait_until_reached(qapp)
+    slow.let_go()  # the first pack is read, and the second one starts
+    slow.wait_until_reached(qapp, 2)  # ... which the test now holds up its sleeve
+    wait_for_bar(qapp, window, 1)
+
+    assert window.run_kind == "reading"
+    assert window.progress.maximum() == 2, "the bar counts the files it works through"
+    assert not window.progress.isHidden()
+    assert not window.btn_cancel.isHidden()
+    assert window.table.rowCount() == 5, "the first pack is on screen while the next is read"
+
+    slow.let_go()
+    wait_for_open(window)
+    assert window.table.rowCount() == 6
+    assert window.progress.isHidden() and window.btn_cancel.isHidden()
+    assert window.run_kind == ""
+    assert window.lbl_status.text() == "6 assets from 2 files."
+
+
+def test_the_cancel_button_stands_beside_the_bar(window, slow, qapp):
+    """Where the hand goes after the eye: the stop is next to the bar."""
+    assert window.btn_cancel.isHidden(), "nothing on show while nothing is going"
+
+    window.resize(900, 520)
+    window.show()
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    slow.wait_until_reached(qapp)
+    qapp.processEvents()
+
+    assert not window.btn_cancel.isHidden()
+    assert window.btn_cancel.text() == "Cancel"
+    assert window.btn_cancel.x() > window.progress.x(), "the stop stands to the right of the bar"
+
+
+def test_cancel_stops_reading_and_keeps_what_was_read(window, slow, qapp):
+    """The files already on the listing stay; the ones behind are not started."""
+    paths = [
+        str(SAMPLES / "5kuids.cdp"),
+        str(SAMPLES / "wozek lxd2.cdp"),
+        str(SAMPLES / "sig_shunt.cdp2"),
+    ]
+    window.open_paths(paths)
+    slow.wait_until_reached(qapp)
+
+    window.btn_cancel.click()
+    assert window.lbl_status.text() == "Stopping after the file being worked on..."
+    assert not window.btn_cancel.isEnabled(), "the button is spent, and looks it"
+
+    slow.let_go()
+    wait_for_open(window)
+
+    assert slow.reached == [paths[0]], "the two behind it were never started"
+    assert window.table.rowCount() == 5, "the pack already read is left on the listing"
+    assert window.lbl_status.text() == "Stopped: 1 of 3 files read."
+    assert window.progress.isHidden() and window.btn_cancel.isHidden()
+    assert window.run_kind == ""
+
+
+def test_cancel_stops_an_extraction_before_the_rest_are_written(
+    five_st, slow, picks, qapp, tmp_path
+):
+    """The same button stops the other kind of run, on the same terms."""
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    slow.wait_until_reached(qapp)
+
+    five_st.btn_cancel.click()
+    slow.let_go()
+    wait_for_extraction(five_st, qapp)
+
+    assert list(tmp_path.iterdir()) == [], "the stop was heard before a file was written"
+    assert five_st.lbl_status.text().startswith("Stopped:")
+    assert "0 saved" in five_st.lbl_status.text()
+    assert five_st.progress.isHidden() and five_st.btn_cancel.isHidden()
+    assert five_st.run_kind == ""
+
+
+def test_a_second_run_is_turned_away_while_one_is_going(five_st, slow, picks, qapp, tmp_path):
+    """One bar, one Cancel button: they can only stand for one run at a time."""
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    slow.wait_until_reached(qapp)
+
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+
+    assert five_st.run_kind == "reading", "the extraction did not start"
+    assert "Reading the files is still going" in five_st.lbl_status.text()
+    assert slow.reached == [str(SAMPLES / "wozek lxd2.cdp")], "no packing was asked for"
+
+    slow.let_go()
+    wait_for_open(five_st)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_files_dropped_while_an_extraction_runs_are_refused(five_st, slow, picks, qapp, tmp_path):
+    """The other way round: reading waits its turn behind a run that writes."""
+    picks.choose = [str(tmp_path)]
+    five_st.extract_all()
+    slow.wait_until_reached(qapp)
+
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+
+    assert five_st.run_kind == "extracting", "the reading did not start"
+    assert "Extracting is still going" in five_st.lbl_status.text()
+    assert five_st.table.rowCount() == 5, "nothing was read behind the extraction's back"
+
+    slow.let_go()
+    wait_for_extraction(five_st, qapp)
 
 
 # ---------------------------------------------------------------------------
@@ -2189,7 +2467,8 @@ def test_a_file_branch_extracts_to_a_folder_even_for_one_asset(
 
 def test_the_root_of_a_single_asset_pack_offers_the_listing_s_items(window, monkeypatch, qapp):
     """The root stands for every open pack, however little they hold."""
-    window.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    window.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(window)
     on_screen(window, qapp)
     root = window.file_tree.topLevelItem(0)
     items = menu_of(window, window.file_tree, branch_point(window, root), monkeypatch)
@@ -2202,7 +2481,8 @@ def test_one_row_of_a_single_asset_pack_still_asks_for_one_file(
     window, monkeypatch, qapp, picks, tmp_path
 ):
     """The grid keeps its own rule: a row picked out is one asset's items."""
-    window.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    window.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(window)
     on_screen(window, qapp)
     picks.choose = [str(tmp_path / "loose.cdp")]
 
@@ -2305,7 +2585,8 @@ def test_removing_a_file_leaves_the_file_on_disk_to_be_opened_again(
     remove_branch(two_packs, "5kuids.cdp", monkeypatch, qapp)
     assert two_packs.table.rowCount() == 1
 
-    assert two_packs.open_path(str(SAMPLES / "5kuids.cdp"))
+    two_packs.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(two_packs)
     assert two_packs.lbl_count.text() == "6 assets."
     root = two_packs.file_tree.topLevelItem(0)
     assert root.childCount() == 2
@@ -2695,7 +2976,7 @@ def test_the_file_menu_extract_of_an_empty_listing_says_there_is_nothing(window,
     picks.choose = [str(tmp_path)]
     menu_item(window, "File", "Extract as individual CDPs...").trigger()
 
-    assert window.worker is None
+    assert not window.run_kind
     assert "There is nothing to extract." in window.lbl_status.text()
 
 

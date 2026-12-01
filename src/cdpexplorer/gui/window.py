@@ -11,6 +11,13 @@ files went.
 Files are read as they are dropped or added, and the listing grows; "Close all"
 empties it.  Nothing is written anywhere without being asked for.
 
+Two things take long enough to be worth watching rather than waiting for: reading
+a folder of packs, and writing a run of them back out.  Both are done on a thread
+of their own (:mod:`.open` and :mod:`.extract`), both fill the bar in the status
+line as they go, and both are stopped by the Cancel button beside it - after the
+file in hand, never in the middle of one.  What a stopped run has already done
+stays done: files read stay on the listing, files written stay on disk.
+
 The Asset menu and a right click are the same menu: the same items in the same
 words, one asset's items when one asset is picked out, the listing's when a run
 of them are, and an extraction either way.
@@ -31,6 +38,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QProgressBar,
+    QPushButton,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -42,7 +50,6 @@ from ..chump import (
     ChumpError,
     SavePolicy,
     extract_assets,
-    read_assets,
     target_path,
     write_asset,
 )
@@ -51,6 +58,7 @@ from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
 from .extract import ExtractWorker
 from .filter import FilterBar
+from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
@@ -160,7 +168,17 @@ class CdpWindow(QMainWindow):
         self.file_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.file_tree.customContextMenuRequested.connect(self._tree_menu)
 
-        self.worker: ExtractWorker | None = None
+        #: the run the window is waiting on, reading or extracting
+        self.worker: ExtractWorker | OpenWorker | None = None
+        #: which of the two that is, for the status line; None when nothing is
+        self._run_kind: str | None = None
+        #: why the files of the current reading run could not be read, as
+        #: ``(name, reason)`` for one box at the end rather than a box for each
+        self._refused: list[tuple[str, str]] = []
+        #: and what that run has put on the listing so far: how many assets, and
+        #: the last file they came from, which is what its last line says
+        self._read_assets = 0
+        self._read_last = ""
         self._build_menus()
         self._refresh_asset_commands()
         self._build_status_bar()
@@ -171,8 +189,8 @@ class CdpWindow(QMainWindow):
         else:
             self.status_message("Add a CDP file, or drop one here.")
 
-        for path in paths or []:
-            self.open_path(path)
+        if paths:
+            self.open_paths(paths)
 
     # ------------------------------------------------------------------
     # the chrome
@@ -327,6 +345,13 @@ class CdpWindow(QMainWindow):
         return assets
 
     def _build_status_bar(self) -> None:
+        """The status line, and to its right what a long run shows while it goes.
+
+        The bar and the Cancel button belong to whichever run is going - reading
+        files in, or writing them out - and are only on show while one is: a
+        status line that permanently carries a greyed out button is a thing to
+        wonder about rather than a thing to use.
+        """
         bar = self.statusBar()
         self.lbl_status = QLabel(self.settings.broken or "Ready.")
         self.lbl_count = QLabel("0 assets.")
@@ -334,8 +359,16 @@ class CdpWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.setFixedWidth(160)
         self.progress.setVisible(False)
+        self.btn_cancel = QPushButton("Cancel", self)
+        self.btn_cancel.setToolTip(
+            "Stop this run after the file being worked on; what has already been "
+            "read or written is left as it is"
+        )
+        self.btn_cancel.setVisible(False)
+        self.btn_cancel.clicked.connect(self._cancel_run)
         bar.addWidget(self.lbl_status, 1)
         bar.addPermanentWidget(self.progress)
+        bar.addPermanentWidget(self.btn_cancel)
         bar.addPermanentWidget(self.lbl_count)
 
     def _restore_size(self) -> None:
@@ -369,6 +402,77 @@ class CdpWindow(QMainWindow):
         super().closeEvent(event)
 
     # ------------------------------------------------------------------
+    # the run that is going, whichever of the two it is
+    # ------------------------------------------------------------------
+    #: how each kind of run is named in a sentence, for the status line
+    _RUN_NAMES = {"reading": "Reading the files", "extracting": "Extracting"}
+
+    @property
+    def run_kind(self) -> str:
+        """What the window is waiting on: ``"reading"``, ``"extracting"``, or empty.
+
+        The bar in the status line and the Cancel button beside it belong to that
+        run, so this is what says whether they are there for a reason.
+        """
+        return self._run_kind or ""
+
+    def _start_run(self, worker, total: int, kind: str, message: str) -> None:
+        """Show the bar and the Cancel button for a run that is about to start.
+
+        ``finished`` is Qt's own signal that the thread is through, and it is
+        what takes the bar away.  It arrives after anything the run emitted from
+        inside itself, so the run's own summary is written first and the bar goes
+        after it, whichever order the two were emitted in.
+        """
+        self._run_kind = kind
+        self.progress.setMaximum(total)
+        self.progress.setValue(0)
+        self.progress.setVisible(True)
+        self.btn_cancel.setEnabled(True)
+        self.btn_cancel.setVisible(True)
+        worker.finished.connect(self._run_over)
+        self.status_message(message)
+
+    def _run_over(self) -> None:
+        """Any run that has ended takes its bar and its button off show."""
+        self._run_kind = None
+        self.progress.setVisible(False)
+        self.btn_cancel.setVisible(False)
+
+    def _cancel_run(self) -> None:
+        """Ask the run that is going to stop, and say that it has been asked.
+
+        The button goes grey rather than away, because the run does not stop on
+        the spot: it finishes the file in hand.  A button that has done its work
+        and is still where it was is how the window says "I heard you, this file
+        is still being worked on".
+        """
+        if self.worker is None or self._run_kind is None:
+            return
+        self.worker.stop()
+        self.btn_cancel.setEnabled(False)
+        self.status_message("Stopping after the file being worked on...")
+
+    def _refuse_another_run(self) -> bool:
+        """Turn away a second run while one is going; True means this one is off.
+
+        One run at a time, because the bar in the status line and the Cancel
+        button next to it can only stand for one thing at a time.  The files
+        already read, or the ones already written, are left as they are: this is
+        a refusal to start, not an undoing.
+        """
+        if self._run_kind is None:
+            return False
+        self.status_message(f"{self._RUN_NAMES[self._run_kind]} is still going; Cancel stops it.")
+        return True
+
+    def _warn_lines(self, lead: str, lines: list[str]) -> None:
+        """One box for a run's troubles: the first ten lines, and how many more."""
+        detail = "\n".join(lines[:10])
+        more = "" if len(lines) <= 10 else f"\n... and {len(lines) - 10} more."
+        QMessageBox.warning(self, DISPLAY_NAME, f"{lead}\n{detail}{more}")
+
+    # ------------------------------------------------------------------
     # reading files
     # ------------------------------------------------------------------
     def add_files(self) -> None:
@@ -376,31 +480,94 @@ class CdpWindow(QMainWindow):
         names, _ = QFileDialog.getOpenFileNames(
             self, "Open file", self._last_folder(), _FILE_FILTER
         )
-        if names:
-            self.open_paths(names)
+        self.open_paths(names)
 
     def open_paths(self, paths: list[str]) -> None:
-        for path in paths:
-            self.open_path(path)
+        """Read these packs on a thread of its own, each one listed as it arrives.
 
-    def open_path(self, path: str) -> bool:
-        """List one file's assets; says why in the status bar when it cannot."""
-        try:
-            assets = read_assets(path)
-        except ChumpError as exc:
-            self.status_message(str(exc))
-            QMessageBox.warning(self, DISPLAY_NAME, str(exc))
-            return False
+        The window reads none of them itself, however few there are: a folder of
+        packs and one pack of a few hundred megabytes are the two moments a person
+        wants to know how far along it is, and to stop it, and both are answered by
+        the same bar and the same button.  The bar counts files, because files are
+        what the run works through one at a time.
+        """
+        paths = [str(path) for path in paths]
+        if not paths or self._refuse_another_run():
+            return
+        self._refused = []
+        self._read_assets = 0
+        self._read_last = ""
+        self.worker = worker = OpenWorker(paths)
+        worker.progressed.connect(self._read_progress)
+        worker.file_read.connect(self._file_read)
+        worker.file_refused.connect(self._file_refused)
+        worker.completed.connect(self._open_done)
+        self._start_run(worker, len(paths), "reading", f"Reading {len(paths)} files...")
+        worker.start()
+
+    def _read_progress(self, done: int, total: int) -> None:
+        self.progress.setValue(done)
+        self.status_message(f"Reading {done} of {total} files...")
+
+    def _file_read(self, path: str, assets: list[Asset]) -> None:
+        """One file's assets go onto the listing as soon as they are in hand.
+
+        Added rather than re-shown: the rows and the branches already on screen
+        stay exactly where they are, so the fortieth pack costs the fortieth pack
+        rather than all forty.  A listing narrowed to one pack is opened back out,
+        because a pack just opened is a pack the eyes want to see; whatever is
+        written in the box above the listing is left exactly as it was written.
+        """
         self.table.add_assets(assets)
-        # a file just opened is a file the eyes want to see, so the listing
-        # stops showing only the pack the tree had picked; the box above the
-        # listing keeps whatever it holds
-        self.table.set_file_filter("")
-        self.file_tree.set_assets(self.table.assets)
+        if self.table.file_filter:
+            self.table.set_file_filter("")
+        self.file_tree.add_assets(assets)
         self.show_count()
         self._refresh_asset_commands()
-        self.status_message(f"{len(assets)} assets from {Path(path).name}.")
-        return True
+        self._read_assets += len(assets)
+        self._read_last = Path(path).name
+        self.status_message(f"{len(assets)} assets from {self._read_last}.")
+
+    def _file_refused(self, path: str, message: str) -> None:
+        """One file that could not be read; the run carries on with the next.
+
+        The reason is the status line's, so it is read while the run is going,
+        and it is kept as well: a box would sit on top of the run, and the run has
+        nine more files to get through.  The name goes with it, because several
+        packs can be open at once and "the tag at byte 4711" names nothing.
+        """
+        self._refused.append((Path(path).name, message))
+        self.status_message(message)
+
+    def _open_done(self, read: int, refused: int, stopped: bool) -> None:
+        """The last line of a reading run, and one box for everything it refused.
+
+        Naming one file rather than counting it, when there is only one, is what
+        keeps the line the same as it always was for the ordinary case of opening
+        one pack: "4 assets from sig_shunt.cdp2."
+        """
+        total = self.progress.maximum()
+        if stopped:
+            line = f"Stopped: {read} of {total} files read."
+        elif not read:
+            line = f"Nothing could be read: {self._refused_names(refused)}"
+        else:
+            where = self._read_last if read == 1 else f"{read} files"
+            line = f"{self._read_assets} assets from {where}"
+            if refused:
+                line += f"; {refused} could not be read: {self._refused_names(refused)}"
+            line += "."
+        self.status_message(line)
+        if self._refused:
+            self._warn_lines("Some files could not be read:", [why for _, why in self._refused])
+            self._refused = []
+
+    def _refused_names(self, refused: int) -> str:
+        """The files a reading run could not read, named but not at length."""
+        names = ", ".join(name for name, _ in self._refused[:3])
+        if refused > 3:
+            names += f" and {refused - 3} more"
+        return names
 
     def close_all(self) -> None:
         """Empty the listing."""
@@ -803,13 +970,12 @@ class CdpWindow(QMainWindow):
         are settled here, on the window's own thread, before the worker starts:
         a thread that is writing has no business asking a person anything.
         """
+        if self._refuse_another_run():
+            return
         directory = QFileDialog.getExistingDirectory(
             self, "Extract to a folder", self._last_folder()
         )
         if not directory:
-            return
-        if self.worker is not None and self.worker.isRunning():
-            self.status_message("An extraction is already running.")
             return
 
         style = NameStyle.from_settings(self.settings)
@@ -818,16 +984,17 @@ class CdpWindow(QMainWindow):
             self.status_message("The extraction stopped.")
             return
 
-        self.progress.setMaximum(len(assets))
-        self.progress.setValue(0)
-        self.progress.setVisible(True)
-        self.status_message(f"Extracting {len(assets)} assets to {directory}...")
-
-        self.worker = ExtractWorker(assets, directory, style, answers)
-        self.worker.progressed.connect(self._extract_progress)
-        self.worker.failed.connect(self.status_message)
-        self.worker.completed.connect(lambda report: self._extract_done(report, directory))
-        self.worker.start()
+        self.worker = worker = ExtractWorker(assets, directory, style, answers)
+        worker.progressed.connect(self._extract_progress)
+        worker.failed.connect(self.status_message)
+        worker.completed.connect(lambda report: self._extract_done(report, directory))
+        self._start_run(
+            worker,
+            len(assets),
+            "extracting",
+            f"Extracting {len(assets)} assets to {directory}...",
+        )
+        worker.start()
 
     # ------------------------------------------------------------------
     # the files the folder already holds
@@ -923,15 +1090,15 @@ class CdpWindow(QMainWindow):
         self.status_message(f"Extracting {done} of {total}...")
 
     def _extract_done(self, report, directory: str) -> None:
-        self.progress.setVisible(False)
         if report is None:
             self.status_message("The extraction stopped.")
             return
-        self.status_message(f"{report.summary}. Files are in {directory}.")
+        where = f"Files are in {directory}."
+        said = f"{report.summary}. {where}"
+        self.status_message(f"Stopped: {said}" if report.stopped else said)
         if report.problems:
-            detail = "\n".join(message for _, message in report.problems[:10])
-            more = "" if len(report.problems) <= 10 else f"\n... and {len(report.problems) - 10} more."
-            QMessageBox.warning(self, DISPLAY_NAME, f"Some assets could not be written:\n{detail}{more}")
+            lines = [message for _, message in report.problems]
+            self._warn_lines("Some assets could not be written:", lines)
 
     def _name_without_suffix(self, asset: Asset) -> str:
         """What one asset would be called in a folder, without its .cdp."""

@@ -20,8 +20,10 @@ Features:
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose, and asks about a
   file that is already in the folder before replacing it
-- Reads several packs into one listing, and says which pack it could not read
-  and why
+- Reads several packs into one listing in the background, one pack at a time,
+  and says which pack it could not read and why
+- Shows a bar in the status line while packs are being read or written out, with
+  a **Cancel** button beside it, so a long run can be stopped at any point
 - Exports the listing, or the rows you picked out of it, as CSV
 - Comes as a window and as a command line, both doing the same thing
 
@@ -236,7 +238,8 @@ menu item asks for it.
   disk is left exactly where it is, so *Open file...* puts every row back; it
   is the listing that forgets the pack, not the disk. Removing the pack the
   listing was narrowed to shows the rest again, and a filter typed in the box
-  above the listing stays as it was written.- "Filter files:" above the tree hides the branches its text does not name -
+  above the listing stays as it was written.
+- "Filter files:" above the tree hides the branches its text does not name -
   a file, a kuid, a folder or one file inside an asset - and opens the branch
   down to whatever it does name, so a match is never shut away. Clearing it
   brings the branches back as they were opened before, and a file opened
@@ -250,7 +253,18 @@ menu item asks for it.
   is already written.
 - The status line says what was read and what could not be; the corner shows
   how many rows are on screen out of how many were read; the bar between them
-  runs while a big pack is being extracted.
+  runs through whichever long job is going - a folder of packs being read in, or
+  a run of them being written out - and counts the files it is working through.
+- *Cancel*, to the right of that bar, stops either job. It is only on show while
+  something is running, and it stops after the file in hand rather than in the
+  middle of one: what has already been read stays on the listing, what has
+  already been written stays on the disk, and the status line ends by saying how
+  far the run got (*"Stopped: 11 of 60 files read."*). One job at a time, since
+  one bar and one button can only stand for one: start the other halfway through
+  and the status line says which one is still going.
+- Packs are read in the background, so the window keeps drawing, and each pack's
+  rows and tree branch appear as it is read: a folder of sixty packs fills in
+  under your hands rather than leaving the window frozen until it is all done.
 - Settings... names an extracted asset by a pattern you type: text with
   `$kuid`, `$username` and `$build` written into it, so `$kuid_$username`
   gives `kuid 303030 10091_Al_trava_1.cdp` - everything else in the pattern
@@ -300,12 +314,12 @@ src/cdpexplorer/extraction.py  extract_to(): the one way a pack is unpacked
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
 src/cdpexplorer/paths.py       where that folder is, per system
 src/cdpexplorer/cli.py         command line
-src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
-                               filter.py, tree.py, settings_dialog.py,
-                               about.py, resources.py
+src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
+                               extract.py, filter.py, tree.py,
+                               settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         469 tests
+tests/                         477 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

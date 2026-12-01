@@ -18,8 +18,9 @@ asset.  A branch stays when anything under it is named, and stays open, so a
 match is never shut behind a collapsed branch; clearing the box brings back
 the tree exactly as its branches were opened before.
 
-The tree follows the listing: it is rebuilt from the same assets the table
-shows whenever a file is opened or closed, so the two can never disagree.
+The tree follows the listing: a pack that is opened adds its branches below the
+ones already there, and a pack taken off rebuilds the tree from what is left, so
+the two can never disagree.
 And a pick answers back: anything under a file - the file, a kuid, a folder,
 one texture - narrows the listing to that one pack, the root opens it back
 to every pack, and a kuid picks its row as well.  The listing answers in
@@ -98,19 +99,61 @@ class FileTree(QTreeWidget):
             branch = self._root.child(row)
             standing[str(branch.data(0, FILE_SOURCE_ROLE) or "")] = branch.isExpanded()
         self._root.takeChildren()
-        files: dict = {}
+        branches: dict[str, QTreeWidgetItem] = {}
         for asset in assets:
-            file_item = files.get(asset.source)
-            if file_item is None:
-                name = asset.source.name if asset.source else "(unknown)"
-                file_item = QTreeWidgetItem(self._root, [name])
-                file_item.setToolTip(0, str(asset.source))
-                file_item.setData(0, FILE_SOURCE_ROLE, str(asset.source))
-                file_item.setExpanded(standing.get(str(asset.source), False))
-                files[asset.source] = file_item
-            self._add_asset(file_item, asset)
+            key = str(asset.source)
+            branch = branches.get(key)
+            if branch is None:
+                branch = self._file_branch(asset, standing.get(key, False))
+                branches[key] = branch
+            self._add_asset(branch, asset)
         self._root.setExpanded(True)
         self.set_filter_text(self.filter_text)
+
+    def add_assets(self, assets: list[Asset]) -> None:
+        """Branches for more assets, beside the branches that are already there.
+
+        This is :meth:`set_assets` without the rebuilding: the files already on
+        the tree keep every item they have and the way somebody had them open,
+        and only the new ones are made, so opening one more pack costs that pack
+        and nothing else.  A file that is new comes in shut, as a new branch
+        always does; a file already on the tree takes the new assets into its own
+        branch, which is what opening the same pack twice looks like.
+
+        "Filter files:" is applied to the new branches, because the old ones are
+        already settled: a pack opened after something was typed in the box falls
+        under it like any other.
+        """
+        branches: dict[str, QTreeWidgetItem] = {}
+        for row in range(self._root.childCount()):
+            branch = self._root.child(row)
+            branches[str(branch.data(0, FILE_SOURCE_ROLE) or "")] = branch
+
+        fresh: list[QTreeWidgetItem] = []
+        for asset in assets:
+            key = str(asset.source)
+            branch = branches.get(key)
+            if branch is None:
+                branch = self._file_branch(asset)
+                branches[key] = branch
+                fresh.append(branch)
+            self._add_asset(branch, asset)
+
+        self._root.setExpanded(True)
+        needle = self.filter_text.strip().casefold()
+        if needle:
+            for branch in fresh:
+                self._filter_branch(branch, needle)
+            self._root.setHidden(False)
+
+    def _file_branch(self, asset: Asset, expanded: bool = False) -> QTreeWidgetItem:
+        """The branch of the file an asset was read out of."""
+        name = asset.source.name if asset.source else "(unknown)"
+        branch = QTreeWidgetItem(self._root, [name])
+        branch.setToolTip(0, str(asset.source))
+        branch.setData(0, FILE_SOURCE_ROLE, str(asset.source))
+        branch.setExpanded(expanded)
+        return branch
 
     # ------------------------------------------------------------------
     # filtering

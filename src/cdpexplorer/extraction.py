@@ -36,12 +36,14 @@ class ExtractionReport:
 
     #: files written, whether under their own name or a numbered one
     saved: int = 0
-    #: assets left alone because the file was already there
+    #: assets not written: their file was already there and was left alone
     skipped: int = 0
     #: what went wrong, one line per asset: ``(asset, message)``
     problems: list[tuple[Asset, str]] = field(default_factory=list)
     #: the files that were written, in the order they were written
     written: list[Path] = field(default_factory=list)
+    #: whether the run was stopped before it was through the assets it was given
+    stopped: bool = False
 
     @property
     def summary(self) -> str:
@@ -76,7 +78,8 @@ def extract_to(
         same name falls back to ``policy``, which keeps both files.
     :param progress: called as ``progress(done, total)`` after each asset.
     :param stop: called before each asset; when it says True the run ends early,
-        with the files already written left where they are.
+        with the files already written left where they are.  The report says so
+        in :attr:`ExtractionReport.stopped`.
     """
     style = style or NameStyle()
     report = ExtractionReport()
@@ -123,4 +126,7 @@ def extract_to(
             done += 1
             if progress:
                 progress(done, total)
+    # a run that was asked to stop and still had assets in front of it is a
+    # stopped run; one that was asked after the last asset wrote everything
+    report.stopped = done < total and bool(stop and stop())
     return report

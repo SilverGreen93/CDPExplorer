@@ -5,8 +5,9 @@ The pieces are split so each can be read on its own:
 ``resources.py``        the app's own strings, and its icon
 ``table.py``            the listing: columns, selection, the two filters
 ``window.py``           the window: menus, drag & drop, status bar
+``open.py``             reading packs in, in a worker thread
 ``extract.py``          writing assets out, in a worker thread
-``settings_dialog.py``  how exported files are named and when they are kept
+``settings_dialog.py``  how an extracted asset's file is named
 ``filter.py``           the "Filter content:" box above the listing
 ``tree.py``             the tree of opened files, with its "Filter files:" box
 

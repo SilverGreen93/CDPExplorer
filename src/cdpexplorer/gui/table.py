@@ -125,9 +125,22 @@ class AssetTable(QTableWidget):
         self._rebuild()
 
     def add_assets(self, assets: Iterable[Asset]) -> None:
-        """Add more assets below the ones already on screen."""
+        """Add more assets below the ones already on screen.
+
+        Only the rows the new assets need are made, and only those rows are
+        looked at by the filters: the rows already on screen keep the items they
+        have and the visibility they were given.  Opening a fifth pack is then
+        the work of the fifth pack, not of the five packs together, which is
+        what keeps a folder full of packs from taking longer and longer each time.
+        """
+        first = len(self.assets)
         self.assets.extend(assets)
-        self._rebuild()
+        self.setSortingEnabled(False)
+        self.setRowCount(len(self.assets))
+        for row in range(first, len(self.assets)):
+            self._fill_row(row)
+        self.setSortingEnabled(True)
+        self._hide_rows(first)
 
     def clear_assets(self) -> None:
         """Empty the listing."""
@@ -139,15 +152,19 @@ class AssetTable(QTableWidget):
         """Put the rows back from :attr:`assets`, keeping the current filter."""
         self.setSortingEnabled(False)
         self.setRowCount(len(self.assets))
-        for row, asset in enumerate(self.assets):
-            for column, value in enumerate(asset.grid_row()):
-                item = _NameItem(value)
-                item.setData(_ASSET_INDEX, row)
-                if column:
-                    item.setToolTip(value)
-                self.setItem(row, column, item)
+        for row in range(len(self.assets)):
+            self._fill_row(row)
         self.setSortingEnabled(True)
         self.apply_filter()
+
+    def _fill_row(self, row: int) -> None:
+        """The cells of one row, and the row's number in :attr:`assets`."""
+        for column, value in enumerate(self.assets[row].grid_row()):
+            item = _NameItem(value)
+            item.setData(_ASSET_INDEX, row)
+            if column:
+                item.setToolTip(value)
+            self.setItem(row, column, item)
 
     # ------------------------------------------------------------------
     # what is selected
@@ -240,7 +257,11 @@ class AssetTable(QTableWidget):
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
     def apply_filter(self) -> None:
-        """Hide the rows the two filters do not both agree on.
+        """Hide the rows the two filters do not both agree on."""
+        self._hide_rows(0)
+
+    def _hide_rows(self, first: int) -> None:
+        """The same, from ``first`` down: the rows above it were settled already.
 
         A row is on screen when it came from the file the tree picked, and
         when its text says what the box above the listing holds: the two
@@ -253,7 +274,7 @@ class AssetTable(QTableWidget):
             if self.filter_column is None or not 0 <= self.filter_column < self.columnCount()
             else [self.filter_column]
         )
-        for row in range(self.rowCount()):
+        for row in range(first, self.rowCount()):
             if not self._from_the_picked_file(row):
                 self.setRowHidden(row, True)
                 continue
