@@ -33,6 +33,14 @@ A ``.cdp2`` - the name Trainz Classics gives a pack it downloads - is no
 different container: it starts with ``ACS$`` and holds the same tags, so it is
 read here exactly as a ``.cdp`` is.  Nothing in this module asks what the file
 is called.
+
+A file that starts with ``crak`` instead is a CMPA archive: a header, then one
+CHUMP document per asset, each with its own record header in front of it.  That
+is read by :mod:`cdpexplorer.cmpa`, which asks this module to read an asset's
+tags and to wrap an asset back up as a CDP - a CMPA holds the same asset
+containers, just not inside one big document.  The first four bytes say which
+kind a file is, so a ``.cmpa`` named ``.cdp`` is still read as the archive it
+is, and the other way round.
 """
 
 from __future__ import annotations
@@ -47,17 +55,23 @@ from .kuid import KUID_BYTES, Kuid
 
 __all__ = [
     "CHUMP_MAGIC",
+    "CMPA_MAGIC",
     "ChumpError",
     "SavePolicy",
     "extract_asset",
     "extract_assets",
+    "pack_asset",
     "read_assets",
     "read_assets_from",
+    "read_asset_tags",
     "write_asset",
 ]
 
 #: every chump file starts with these four bytes
 CHUMP_MAGIC = b"ACS$"
+#: a CMPA archive starts with these four instead: a run of chump documents,
+#: one per asset, rather than one document holding every asset
+CMPA_MAGIC = b"crak"
 #: signature, version, reserved and content length
 HEADER_SIZE = 16
 
@@ -219,26 +233,34 @@ def _read_tag(reader: _Reader) -> _Tag:
 
 
 def read_assets(path: str | Path) -> list[Asset]:
-    """Every asset in a CDP file, in the order the file lists them.
+    """Every asset in a CDP file or a CMPA archive, in the order it lists them.
 
     The file is read for what its first bytes are, not for what it is called,
-    so a pack named ``.cdp2`` is answered the same as one named ``.cdp``.
+    so a pack named ``.cdp2`` is answered the same as one named ``.cdp``, and an
+    archive named ``.cdp`` is answered as the archive it is.
 
-    :raises ChumpError: when the file cannot be read, is not a CDP file, or
-        its tags do not add up.
+    :raises ChumpError: when the file cannot be read, is neither a CDP file nor
+        a CMPA archive, or its tags do not add up.
     """
     source = Path(path)
     return read_assets_from(_read_file(source), source)
 
 
 def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
-    """The assets in a CDP file already held in memory.
+    """The assets of a CDP file or a CMPA archive already held in memory.
 
     ``source`` names the file the assets came from, for the listing and for a
     message when the tags do not add up; the bytes are read whether or not it
     is given.
     """
     origin = source or Path("(memory)")
+    if _is_cmpa(data):
+        return _cmpa().read_assets_from(data, origin)
+    return _read_chump_assets(data, origin)
+
+
+def _read_chump_assets(data: bytes, origin: Path) -> list[Asset]:
+    """The assets of one chump document: a CDP pack, or a loose chump block."""
     reader = _Reader(data, origin)
     _read_header(reader)
     content_length = reader.read_u32("the content length")
@@ -253,11 +275,46 @@ def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
     return assets
 
 
+def _is_cmpa(data: bytes) -> bool:
+    """Whether these bytes are a CMPA archive rather than one chump document."""
+    return data[: len(CMPA_MAGIC)] == CMPA_MAGIC
+
+
+def _cmpa():
+    """The CMPA reader, asked for by name the first time an archive turns up.
+
+    An archive is read with this module's own tag reader, so the two modules
+    need each other; reaching for it here rather than at the top of the file is
+    what keeps that circle from mattering.
+    """
+    from . import cmpa
+
+    return cmpa
+
+
 def _read_file(source: Path) -> bytes:
     try:
         return source.read_bytes()
     except OSError as exc:
         raise ChumpError(f"{source} could not be read: {exc}") from exc
+
+
+def read_asset_tags(
+    data: bytes, source: Path, begin: int, end: int, container_name: str
+) -> Asset:
+    """One asset, read from the tags held between ``begin`` and ``end``.
+
+    Those tags are the children of an asset's container in a CDP pack, and the
+    whole top level of a CMPA record's chump document: the same tags either
+    way, written with and without a container named after the kuid around them.
+    ``container_name`` is what the asset is called by, which a CMPA record
+    keeps in its own header rather than in a tag.
+    """
+    reader = _Reader(data, source)
+    reader.seek(begin)
+    asset = Asset(source=source, container_name=container_name)
+    _read_asset_tags(reader, end, asset)
+    return asset
 
 
 def _read_asset_children(reader: _Reader, end: int, source: Path, assets: list[Asset]) -> None:
@@ -366,11 +423,13 @@ def extract_asset(
     *,
     asset: Asset | None = None,
 ) -> bytes:
-    """One asset of a CDP file, on its own, ready to write to disk.
+    """One asset of a CDP file or a CMPA archive, on its own, ready to write.
 
     Pass the :class:`~cdpexplorer.asset.Asset` from :func:`read_assets` to
     write that asset; pass a kuid instead and it is looked up in the file,
     matching the asset's container name first, the way the game finds one.
+    Either way what comes back is a CDP pack, an archive's asset included: a
+    pack is the shape the game reads back.
 
     :raises ChumpError: when the file cannot be read or holds no such asset.
     """
@@ -386,11 +445,15 @@ def extract_asset(
         wanted = kuid if isinstance(kuid, Kuid) else (Kuid(kuid) if kuid else asset.kuid)
 
     data = _read_file(source)
+    if _is_cmpa(data):
+        # an archive names its asset in the record header rather than in a
+        # container tag, and that name is the one the archive is indexed by
+        return _cmpa().extract_assets_from(data, source, [asset])[0][1]
     return _pack(source, data, asset, wanted)
 
 
 def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> list[tuple[Asset, bytes]]:
-    """Several assets of one CDP file, each packed as a file of its own.
+    """Several assets of one file, each packed as a CDP file of its own.
 
     The file is read once for all of them, which is what makes extracting a
     whole pack bearable: the assets' bytes are cut out of the same buffer.
@@ -402,6 +465,9 @@ def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> lis
     """
     source = Path(source)
     data = _read_file(source)
+    if _is_cmpa(data):
+        return _cmpa().extract_assets_from(data, source, assets)
+
     if assets is None:
         assets = read_assets_from(data, source)
 
@@ -420,6 +486,35 @@ def _pack(source: Path, data: bytes, asset: Asset, wanted: Kuid) -> bytes:
     """One asset of a file already read, wrapped as a CDP file of its own."""
     reader = _Reader(data, source)
     return _pack_with_header(_read_header(reader), _asset_span(data, source, asset), wanted)
+
+
+def pack_asset(header: bytes, container_name: str, payload: bytes, kuid: Kuid) -> bytes:
+    """One asset's tags, wrapped in the containers a CDP pack is made of.
+
+    A CDP already holds its assets in a container tag named after the kuid, so
+    :func:`extract_assets` copies that tag and wraps what it copied.  A CMPA
+    record has no such tag - its asset's tags are the top level of the record's
+    chump document - so the tag naming the asset is written here first and the
+    same wrapping follows.
+
+    ``header`` is the twelve bytes of the chump document the asset came from,
+    kept so an extracted asset carries the version of the file it was read out
+    of; ``kuid`` is written into the closing ``contents-table``, which is how a
+    pack says what it holds.
+    """
+    name = container_name.encode(_TEXT_ENCODING)
+    if len(name) > 0xFF:
+        raise ChumpError(f"an asset container cannot be named {container_name!r}: too long")
+    # a tag's length counts its name length byte, the name and its NUL, the
+    # type byte and the value - and the type byte here is the container's 00.
+    # The name length byte counts the NUL too, which is why it is written +1.
+    tag = (
+        struct.pack("<I", len(name) + 3 + len(payload))
+        + bytes((len(name) + 1,))
+        + name
+        + b"\x00\x00"
+    )
+    return _pack_with_header(header, tag + payload, kuid)
 
 
 def _pack_with_header(header: bytes, span: bytes, wanted: Kuid) -> bytes:

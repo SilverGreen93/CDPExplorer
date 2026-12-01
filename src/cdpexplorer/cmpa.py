@@ -1,0 +1,221 @@
+"""Reader for the CMPA archive (``.cmpa``), the other container this program opens.
+
+A CDP pack is one chump document holding every asset.  A CMPA archive - the
+name Content Manager Plus gives a bundle of assets - packages the same assets
+the other way round: a short file header, then one chump document per asset
+with a 12-byte record header in front of it, and an end record that is nothing
+but eight ``FF`` bytes::
+
+    file     "crak" | version u32 | [trainz build f32] | size u32 | archive id u32
+    record   kuid u8[8] | end offset u32 | chump document
+    end      FF FF FF FF FF FF FF FF
+
+The record header names the asset and says where the next record begins, so the
+assets can be walked, or stepped over, without any of them being parsed - which
+is what lets an archive of a thousand assets and a gigabyte and a half open at
+all.  Listing one costs its record headers and each asset's own tags: the files
+an asset carries are stepped over by length, exactly as in a pack.
+
+An asset's tags are the top level of its record's document, where a CDP keeps
+them inside a container named after the kuid: the same tags either way, so the
+same tag reader reads them (:func:`cdpexplorer.chump.read_asset_tags`), and an
+asset taken out of an archive is wrapped back up as a CDP pack
+(:func:`cdpexplorer.chump.pack_asset`) - the shape the game reads back.
+
+Two things a CDP does not do, and an archive reader has to mind:
+
+* the record header writes a kuid the other way round, content id first, which
+  is the order :attr:`~cdpexplorer.kuid.Kuid.reversed_bytes` writes; and it is
+  that header, not the ``kuid`` tag inside the asset, that the archive indexes
+  its assets by, so it is what the listing shows;
+* the header's size field says how long the whole file should be, and archives
+  in the wild are cut short or half written.  The records are followed until one
+  stops making sense, so a download that stopped early still gives up the assets
+  that were written; an archive that is whole but whose tags do not add up is an
+  error, and says which file it is about.
+
+The format is written up in ``cmpa-format.md``.
+"""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+
+from .asset import Asset
+from .chump import (
+    CHUMP_MAGIC,
+    CMPA_MAGIC,
+    HEADER_SIZE,
+    ChumpError,
+    pack_asset,
+    read_asset_tags,
+)
+from .kuid import KUID_BYTES, Kuid
+
+__all__ = [
+    "CMPA_END_MARKER",
+    "RECORD_HEADER_SIZE",
+    "extract_assets_from",
+    "read_assets_from",
+]
+
+#: every archive's records end with this: the null kuid, <kuid:-1:-1>
+CMPA_END_MARKER = b"\xff" * KUID_BYTES
+
+#: what stands in front of each record's chump document: the kuid and the
+#: offset of the next record
+RECORD_HEADER_SIZE = 12
+
+#: where the records begin, by the header version the file says it is written
+#: with: version 1 has a trainz build number where version 0 has nothing
+_RECORDS_AT = {0: 16, 1: 20}
+
+
+def read_assets_from(data: bytes, source: Path | None = None) -> list[Asset]:
+    """The assets of a CMPA archive already held in memory.
+
+    ``source`` names the file the assets came from, for the listing and for a
+    message when the records do not add up.  A file is read and its name kept by
+    :func:`cdpexplorer.chump.read_assets`, which is what hands an archive here.
+    """
+    origin = source or Path("(memory)")
+    position = _records_at(data, origin)
+
+    assets: list[Asset] = []
+    while position + RECORD_HEADER_SIZE <= len(data):
+        record_kuid = data[position:position + KUID_BYTES]
+        if record_kuid == CMPA_END_MARKER:
+            break
+        end = struct.unpack("<I", data[position + KUID_BYTES:position + RECORD_HEADER_SIZE])[0]
+        if end <= position or end > len(data):
+            # nothing points forward: a run of zeros where the file was
+            # allocated but never written, or a record the cut-off download
+            # never finished.  What was read up to here is what there is.
+            break
+
+        document = position + RECORD_HEADER_SIZE
+        _check_document(data, document, origin)
+        kuid = _record_kuid(record_kuid)
+        container = kuid.as_string()
+        payload = document + HEADER_SIZE
+        payload_end = min(payload + _content_length(data, document), end)
+
+        asset = read_asset_tags(data, origin, payload, payload_end, container)
+        # the archive's index, not the asset's own tag: a legacy asset may
+        # write its kuid as a bare number, and then the two do not agree
+        asset.kuid = kuid
+        asset.tag_offset = position
+        asset.tag_size = end - position
+        assets.append(asset)
+        position = end
+    return assets
+
+
+def _records_at(data: bytes, source: Path) -> int:
+    """The byte the records start at, having checked the file header.
+
+    The header's size field - the length the whole file should be - is what
+    lets the game's own reader refuse a truncated download outright.  Listing
+    is more useful the other way: the assets that were written are still there,
+    and they are walked until the records run out instead.
+    """
+    magic = data[:len(CMPA_MAGIC)]
+    if magic != CMPA_MAGIC:
+        raise ChumpError(f"{source} is not a CMPA file (it starts with {magic!r})")
+
+    version = struct.unpack("<I", _read(data, 4, 8, source, "the archive version"))[0]
+    if version not in _RECORDS_AT:
+        raise ChumpError(f"{source}: CMPA version {version} is not one this program reads")
+    records_at = _RECORDS_AT[version]
+    if len(data) < records_at:
+        raise ChumpError(
+            f"{source}: the file ends at byte {len(data)}, where the archive header was expected"
+        )
+    return records_at
+
+
+def _read(data: bytes, begin: int, end: int, source: Path, what: str) -> bytes:
+    """A few bytes of the header, or a complaint saying which file ran short."""
+    if end > len(data):
+        raise ChumpError(
+            f"{source}: the file ends at byte {len(data)}, where {what} was expected"
+        )
+    return data[begin:end]
+
+
+def _content_length(data: bytes, document: int) -> int:
+    """What the record's chump header says its tags run to, length field aside."""
+    return struct.unpack("<I", data[document + 12:document + 16])[0]
+
+
+def _check_document(data: bytes, document: int, source: Path) -> None:
+    """Whether the record really has a chump document to read.
+
+    A header that is all zeros, or anything else that is not ``ACS$``, means the
+    record is not there at all rather than merely unreadable, which is the point
+    where walking the archive stops: the assets before it were written and the
+    ones after it were not.
+    """
+    magic = data[document:document + len(CHUMP_MAGIC)]
+    if magic != CHUMP_MAGIC:
+        raise ChumpError(
+            f"{source}: the record at byte {document} holds no chump document "
+            f"(it starts with {magic!r})"
+        )
+
+
+def _record_kuid(record_kuid: bytes) -> Kuid:
+    """The kuid a record header names, read back from the order it writes it.
+
+    A CDP stores a kuid as ``UUUVNNNN``; a record header writes the same eight
+    bytes as ``NNNNUUUV``, content id first, which is how map and session files
+    write one too - see :attr:`~cdpexplorer.kuid.Kuid.reversed_bytes`.
+    """
+    return Kuid(record_kuid[4:8] + record_kuid[0:4])
+
+
+def extract_assets_from(
+    data: bytes, source: Path, assets: list[Asset] | None = None
+) -> list[tuple[Asset, bytes]]:
+    """The assets of an archive already in memory, each packed as a CDP file.
+
+    The archive is read once for all of them.  Pass ``assets`` from an earlier
+    read to pick which ones; by default it is every asset in the archive.  What
+    comes back is a CDP pack per asset, which is the shape the game and this
+    program read back: an archive is a way of carrying assets, not a way of
+    handing one over.
+
+    :raises ChumpError: when an asset does not belong to this archive.
+    """
+    if assets is None:
+        assets = read_assets_from(data, source)
+
+    packed: list[tuple[Asset, bytes]] = []
+    for asset in assets:
+        if asset.source != source:
+            raise ChumpError(f"{asset.source} is not {source}")
+        packed.append((asset, _pack_record(data, source, asset)))
+    return packed
+
+
+def _pack_record(data: bytes, source: Path, asset: Asset) -> bytes:
+    """One record of an archive already read, wrapped as a CDP file of its own.
+
+    The asset remembers the whole record - its 12-byte header and the chump
+    document that follows - so the document's own twelve leading bytes are kept
+    for the new pack's header, the tags inside it are cut out, and
+    :func:`cdpexplorer.chump.pack_asset` writes the container tag the archive
+    never had around them.
+    """
+    document = asset.tag_offset + RECORD_HEADER_SIZE
+    end = asset.tag_offset + asset.tag_size
+    if document + HEADER_SIZE > end or end > len(data):
+        raise ChumpError(f"{source}: {asset.kuid_text} is past the end of the file")
+    _check_document(data, document, source)
+
+    payload = document + HEADER_SIZE
+    payload_end = min(payload + _content_length(data, document), end)
+    return pack_asset(
+        data[document:document + 12], asset.container_name, data[payload:payload_end], asset.kuid
+    )

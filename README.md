@@ -4,13 +4,15 @@
 
 Browser for Trainz `.cdp` packs: it lists every asset inside one and writes any
 of them back out as a pack of its own. A `.cdp2` - the name Trainz Classics
-gives a pack it downloads - is the same kind of file and opens the same way.
+gives a pack it downloads - is the same kind of file and opens the same way, and
+so does a `.cmpa`: a CMP archive, the bundle Content Manager Plus writes as one
+small pack per asset rather than one pack for the lot.
 
 Features:
 
-- Lists the assets of a `.cdp`, a `.cdp2` or a loose `.chump`: kuid, kuid2,
-  username, kind, class, build, region, era, description and the pack they
-  came from
+- Lists the assets of a `.cdp`, a `.cdp2`, a loose `.chump` or a `.cmpa`
+  archive: kuid, kuid2, username, kind, class, build, region, era, description
+  and the pack they came from
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
 - Right-click a row, an asset's branch or a whole pack for its copies, its
@@ -55,10 +57,11 @@ usage: CDPExplorerCLI [-h] [-o DIR] [-d [CSV]] [-k [TXT]] [-l [TXT]] [-n]
                       [--on-existing {rename,overwrite,skip}] [-q] [-v] [-V]
                       [cdp]
 
-List the assets of a Trainz CDP file, and extract them as their own CDP files.
+List the assets of a Trainz CDP pack or CMPA archive, and extract them as
+their own CDP files.
 
 positional arguments:
-  cdp                   the .cdp, .cdp2 or .chump file to open
+  cdp                   the .cdp, .cdp2, .chump or .cmpa file to open
 
 options:
   -h, --help            show this help message and exit
@@ -92,10 +95,12 @@ example: CDPExplorerCLI test.cdp --output D:\temp --details D:\temp\test.csv
 The default one-liner extracts: `cdpexplorer 5kuids.cdp` unpacks the pack into the
 folder the pack is in and prints both listings on stdout.
 
-- The file named can be a `.cdp`, a `.cdp2` or a loose `.chump`: what a file is
-  comes from its first bytes, so a pack renamed by hand or by a download is
-  still read for what it holds. What the command line extracts is a `.cdp` in
-  every case; naming the ending is the window's file dialog, which takes either.
+- The file named can be a `.cdp`, a `.cdp2`, a loose `.chump` or a `.cmpa`
+  archive: what a file is comes from its first bytes, so a pack renamed by hand
+  or by a download is still read for what it holds, and an asset extracted from
+  an archive comes out as a `.cdp` like any other. What the command line
+  extracts is a `.cdp` in every case; naming the ending is the window's file
+  dialog, which takes either.
 - **`-o`** sends the extracted assets elsewhere. No `-o` means beside the pack,
   which is what makes `cdpexplorer D:\trainz\packs\foo.cdp` do the obvious thing.
 - **`-d` / `-k`** are the two listings: the CSV table and the kuid list. A name
@@ -152,10 +157,13 @@ menu item asks for it.
   under the first line works on the opened packs as a whole - the root of the
   tree on the left - so whatever the listing has selected, and whatever the two
   filter boxes have hidden, does not change what is written. The open dialog
-  leads with *All supported files (`*.cdp *.cdp2 *.chump`)* and then offers the
-  three kinds apart. A `.cdp`, `.cdp2` or `.chump` dropped anywhere on the window
-  is the same as Open file..., and a pack named on the command line is read
-  before the window even appears, which is what "Open with CDP Explorer" does.
+  leads with *All supported files (`*.cdp *.cdp2 *.chump *.cmpa`)* and then
+  offers the four kinds apart. A `.cdp`, `.cdp2`, `.chump` or `.cmpa` dropped
+  anywhere on the window is the same as Open file..., and a pack named on the
+  command line is read before the window even appears, which is what "Open with
+  CDP Explorer" does. An archive opens as one branch of the tree, and its assets
+  come in the order the archive holds them in its records, which need not be the
+  order the same assets sit in a pack.
 - **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
   details - the whole listing again, in the three shapes the Assets menu copies
   it in: one run of kuids, one line per asset, or CSV rows in the grid's
@@ -206,14 +214,15 @@ menu item asks for it.
   grid.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
-  kuid the files and folders the asset carries, in the order the pack lists
-  them. Picking a file - or anything under it, a kuid, a folder, one file
-  inside an asset - narrows the listing to that one pack; picking the root
-  shows every opened file again. Picking an asset's kuid also selects its
-  row. The tree follows the listing - open a file or Close all and it is
-  rebuilt to match, and a pack you open after picking one is shown whole. And
-  the listing answers back: double-click a row and the tree unfolds that
-  asset's branch, folders and all, with the branch picked out.
+  kuid the files and folders the asset carries, in the order the file lists
+  them - an archive's own order, which is not always the pack's. Picking a file
+  - or anything under it, a kuid, a folder, one file inside an asset - narrows
+  the listing to that one pack; picking the root shows every opened file again.
+  Picking an asset's kuid also selects its row. The tree follows the listing -
+  open a file or Close all and it is rebuilt to match, and a pack you open after
+  picking one is shown whole. And the listing answers back: double-click a row
+  and the tree unfolds that asset's branch, folders and all, with the branch
+  picked out.
 - A file's own branch has one item the rest do not, below a line at the end of
   its menu: *Remove*, which takes that pack off the listing - its rows out of
   the grid, its branch and everything under it out of the tree. The file on
@@ -263,6 +272,8 @@ command does the same thing on any machine.
 ```
 src/cdpexplorer/chump.py       the .cdp, .cdp2 and .chump reader and writer:
                                read_assets, write_asset
+src/cdpexplorer/cmpa.py        the .cmpa archive: a chump document per asset,
+                               read with chump.py's tag reader
 src/cdpexplorer/asset.py       Asset: the tags a row shows; nine columns
                                for a CSV, eight for the grid
 src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
@@ -277,8 +288,9 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         411 tests
-tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
+tests/                         457 tests
+tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
+                               and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
 hooks/                         PyInstaller hooks
@@ -287,15 +299,22 @@ assets/                        the icon
 
 The window and the command line both go through `extraction.py`, so an extracted
 pack is written the same way by both; `chump.py` is the only thing that reads or
-writes a chump block, and `filenames.py` is the only thing that decides a name.
+writes a chump block - `cmpa.py` walks an archive's records and asks `chump.py`
+for the tags inside them - and `filenames.py` is the only thing that decides a
+name.
 The `gui/` package is the only part that imports Qt, which is why the CLI builds
 into a 10 MB exe with no Qt in it at all.
 
 `chump.py` decides what a file is from its first four bytes, never from its
-name: `ACS$` is a chump block and is read as it lies, anything else is refused.
-That is what lets a pack named `.cdp2`, or one renamed by hand, open exactly
-like a `.cdp`.  Each asset remembers the span of the file it came from, so it
-can be written out again without the pack being read a second time.
+name: `ACS$` is one chump document holding a whole pack, `crak` is a CMPA archive
+- a chump document per asset, each with its own record header - and is handed to
+`cmpa.py`, which reads it with the same tag reader and the same pack writer.
+Anything else is refused. That is what lets a pack named `.cdp2`, or an archive
+renamed to `.cdp`, open for what it holds rather than for what it is called. Each
+asset remembers the span of the file it came from - the container tag in a pack,
+the record header and its document in an archive - so it can be written out again
+without the file being read a second time, and comes out as a `.cdp` either way,
+which is the shape a pack is read back in.
 
 ## Tests
 
@@ -316,6 +335,17 @@ the game downloaded under that name, and it is an ordinary CHUMP pack underneath
 which is what a real `.cdp2` turned out to be.  The container is decided by the
 first four bytes, never by the name, so the reader takes `.cdp2` wherever a file
 is accepted and the tests read that sample like any other.
+
+Another sample is the other kind of file: `5kuids.cmpa` holds the same five
+assets as `5kuids.cdp`, written by Content Manager Plus as one CHUMP document per
+asset with a 12-byte record header in front of each - which is what a `.cmpa`
+is.  Same tags, same files, same bytes inside them, so the archive's listing, its
+copies and its extractions are checked against the pack's, and against the three
+expectation files beside it, order aside: an archive is walked through its
+records, and CMP wrote the two scenery assets together where the pack has a piece
+of track between them.  The damaged archives the format note lists - cut short,
+half written, the size field lying - are written out in the tests rather than
+carried in the repository.
 
 The GUI tests drive a real window off-screen - menus, sort orders, the filter
 box and its dropdown, both dialogs, drag and drop - so the window is covered
@@ -365,6 +395,10 @@ Programs entry. **CDPExplorer**, without one, is what a person types:
 The Chump (CDP) file format was determined by reverse-engineering and is
 described here: [Chump File Format Specification](chump-format.md)
 
+The CMPA archive format - the bundle Content Manager Plus writes, holding one
+CHUMP document per asset - was determined by reverse-engineering and is described
+here: [CMPA File Format Specification](cmpa-format.md)
+
 The binary KUID format was determined by reverse-engineering and is described
 here: [KUID Format Specification](kuid-format.md)
 
@@ -378,6 +412,20 @@ a `.cdp` in the same folder, byte for byte, in a different order and with
 what a file is called, so a pack opens the same way under any of these endings,
 and an asset extracted to a name you type is written under either of the two
 that a pack goes by.
+
+A `.cmpa` is a second container, and a simple one: `crak`, a short header, then
+one CHUMP document per asset with a 12-byte record header in front of each - the
+asset's kuid, and where the next record starts - and eight `FF` bytes to end on.
+That is what lets a thousand assets be listed, or skipped, without parsing any of
+them, and what lets an archive of a gigabyte and a half open at all. Its assets
+carry the same tags, the same files and the same bytes inside them as a pack's
+do, so the listing, the tree, the copies and the exports need no second set of
+rules; extracting one asset writes an ordinary `.cdp`, since an archive is a way
+of carrying assets rather than a shape to hand one over in. Two things are the
+archive's own: each asset is named by its record header, and the listing follows
+the records, which is not always the order a pack of the same assets uses. A
+truncated or half-written archive still gives up the assets that were written; a
+record that is whole but does not add up says which file it is about.
 
 ## Related software
 

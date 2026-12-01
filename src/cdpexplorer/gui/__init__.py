@@ -10,8 +10,9 @@ The pieces are split so each can be read on its own:
 ``filter.py``           the "Filter content:" box above the listing
 ``tree.py``             the tree of opened files, with its "Filter files:" box
 
-The CDP files themselves are read by :mod:`cdpexplorer.chump`, which knows
-nothing about Qt; this package only draws.
+The packs themselves are read by :mod:`cdpexplorer.chump`, which hands a CMPA
+archive to :mod:`cdpexplorer.cmpa` and knows nothing about Qt; this package
+only draws.
 
 ``run_gui`` is what the ``cdpexplorer-gui`` script and the GUI exe call; paths
 named on the command line are read straight away.

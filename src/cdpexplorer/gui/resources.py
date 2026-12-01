@@ -42,17 +42,18 @@ APP_TITLE = f"{DISPLAY_NAME} {__version__}"
 
 SUMMARY = "Trainz CDP asset browser"
 DESCRIPTION = (
-    "Opens a Trainz .cdp pack and lists the assets inside it - the kuid, the "
-    "name, the kind, the class, the build, the region, the era - sorted and "
-    "searched like a spreadsheet.  Any asset can be written back out as its "
-    "own .cdp, with the listing exported as a CSV file or a kuid list."
+    "Opens a Trainz .cdp pack or a .cmpa archive and lists the assets inside "
+    "it - the kuid, the name, the kind, the class, the build, the region, the "
+    "era - sorted and searched like a spreadsheet.  Any asset can be written "
+    "back out as its own .cdp, with the listing exported as a CSV file or a "
+    "kuid list."
 )
 AUTHOR = "SilverGreen93"
 #: the copyright line, in the About box and wherever else the app signs itself
 CREDIT = f"© 2026 {AUTHOR}"
 
 #: what the status bar says while a file is being dragged over the window
-DROP_HINT = "Drop a .cdp, .cdp2 or .chump file to list its assets"
+DROP_HINT = "Drop a .cdp, .cdp2, .chump or .cmpa file to list its assets"
 
 #: the icon, bundled next to the code (source tree) or into the exe
 ICON_FILE = "cdpexplorer.ico"

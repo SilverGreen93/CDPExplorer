@@ -329,10 +329,11 @@ def test_the_open_dialog_offers_every_kind_at_once_first(window, picks):
 
     entries = picks.asked[0][3].split(";;")
     label, _, patterns = entries[0].partition(" (")
-    assert (label, patterns.rstrip(")")) == ("All supported files", "*.cdp *.cdp2 *.chump")
+    assert (label, patterns.rstrip(")")) == ("All supported files", "*.cdp *.cdp2 *.chump *.cmpa")
     assert entries[1] == "Trainz CDP files (*.cdp)"
     assert entries[2] == "Trainz CDP2 files (*.cdp2)"
     assert entries[3] == "Chump files (*.chump)"
+    assert entries[4] == "CMPA archives (*.cmpa)"
     assert entries[-1] == "All files (*)"
 
 
@@ -498,6 +499,188 @@ def test_the_lists_copied_from_a_cdp2_match_the_files_beside_it(named_cdp2, qapp
 
     named_cdp2.copy_asset_list()
     assert qapp.clipboard().text().splitlines() == expected_text("sig_shunt_assets.txt").splitlines()
+
+
+# ---------------------------------------------------------------------------
+# a CMPA archive, opened in the window
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def named_cmpa(window):
+    """A window with the ``5kuids.cmpa`` sample opened in it.
+
+    That archive holds the same five assets as ``5kuids.cdp``, packed by Content
+    Manager Plus as one chump document per asset rather than one document for
+    all five: a file this program did not write, in a shape the game never uses.
+    """
+    window.open_path(str(SAMPLES / "5kuids.cmpa"))
+    return window
+
+
+def test_an_archive_lists_what_it_holds(named_cmpa):
+    assert named_cmpa.table.rowCount() == 5
+    assert named_cmpa.lbl_count.text() == "5 assets."
+    assert named_cmpa.lbl_status.text() == "5 assets from 5kuids.cmpa."
+
+
+def test_an_archive_lists_its_assets_in_its_own_order(named_cmpa):
+    """The listing follows the archive's records, not a contents-table.
+
+    The same five assets run in a different order in ``5kuids.cdp``: CMP put the
+    two scenery assets together, where the pack has a piece of track between.
+    """
+    assert [named_cmpa.table.item(row, 0).text() for row in range(5)] == [
+        "<kuid:303030:10091>",
+        "<kuid:303030:10092>",
+        "<kuid:5699:3200131>",
+        "<kuid:5699:320014>",
+        "<kuid:5699:223000>",
+    ]
+
+
+def test_an_archive_fills_the_columns_the_way_a_pack_does(named_cmpa):
+    """The tags behind the columns are the same tags, however they were packaged."""
+    row = [named_cmpa.table.item(4, column).text() for column in range(8)]
+
+    assert row == [
+        "<kuid:5699:223000>",
+        "1w ancor",
+        "track",
+        "WX",
+        "1.3",
+        "RO",
+        "2000s",
+        "",
+    ]
+
+
+def test_an_archive_can_be_dropped_on_the_window(window):
+    """A dropped archive is opened like a pack: the name is not the question."""
+    window.dropEvent(dropped(window, SAMPLES / "5kuids.cmpa"))
+
+    assert window.table.rowCount() == 5
+    assert window.lbl_status.text() == "5 assets from 5kuids.cmpa."
+
+
+def test_the_tree_holds_an_archive_as_one_branch(named_cmpa):
+    pack = branch(named_cmpa, "5kuids.cmpa")
+
+    assert [text_of(pack.child(row)) for row in range(pack.childCount())] == [
+        "<kuid:303030:10091>",
+        "<kuid:303030:10092>",
+        "<kuid:5699:3200131>",
+        "<kuid:5699:320014>",
+        "<kuid:5699:223000>",
+    ]
+
+
+def test_the_files_an_archive_asset_holds_hang_under_its_kuid(named_cmpa):
+    """The tree's file listing, straight out of the archive's own folders.
+
+    CMP wrote the files inside ``b`` and ``e`` in sorted order where the pack of
+    the same assets has them as the author left them, and the tree shows what
+    the archive says, folders and all.
+    """
+    asset_branch = branch(named_cmpa, "5kuids.cmpa").child(3)
+    assert text_of(asset_branch) == "<kuid:5699:320014>"
+
+    assert [text_of(asset_branch.child(row)) for row in range(asset_branch.childCount())] == [
+        "b",
+        "block2-block3_a.texture.txt",
+        "block2-block4_a.texture.txt",
+        "block2.bmp",
+        "block3_a.bmp",
+        "block4_a.bmp",
+        "cb.im",
+        "e",
+    ]
+    folder = asset_branch.child(0)
+    assert [text_of(folder.child(row)) for row in range(folder.childCount())] == [
+        "b.im",
+        "block2-block3_a.texture.txt",
+        "block2-block4_a.texture.txt",
+        "block2.bmp",
+        "block3_a.bmp",
+        "block4_a.bmp",
+    ]
+
+
+def test_an_archive_and_the_pack_of_the_same_assets_are_two_branches(five_st):
+    """The same five kuids open twice over, and the tree keeps them apart.
+
+    The archive is a copy of the pack's assets made by another program, so
+    opening both puts every kuid in this sample on the listing twice.
+    """
+    five_st.open_path(str(SAMPLES / "5kuids.cmpa"))
+
+    assert five_st.lbl_count.text() == "10 assets."
+    root = five_st.file_tree.topLevelItem(0)
+    assert [text_of(root.child(row)) for row in range(root.childCount())] == [
+        "5kuids.cdp",
+        "5kuids.cmpa",
+    ]
+
+    picked(five_st, branch(five_st, "5kuids.cmpa"))
+    assert five_st.lbl_count.text() == "5 of 10 assets."
+
+
+def test_the_archive_s_own_branch_is_the_one_a_row_reveals(five_st, qapp):
+    """A row says which file it came from, and the tree opens that one.
+
+    Both branches hold ``<kuid:303030:10091>``, so the kuid alone would not
+    settle which is meant.
+    """
+    on_screen(five_st, qapp)
+    five_st.open_path(str(SAMPLES / "5kuids.cmpa"))
+
+    five_st.table.doubleClicked.emit(five_st.table.model().index(5, 0))
+
+    revealed = five_st.file_tree.currentItem()
+    assert text_of(revealed) == "<kuid:303030:10091>"
+    assert text_of(revealed.parent()) == "5kuids.cmpa"
+
+
+def test_an_asset_of_an_archive_comes_out_as_a_cdp_file(named_cmpa, picks, tmp_path):
+    """An archive is a way of carrying assets, not a shape to hand one over in."""
+    named_cmpa.table.clearSelection()
+    named_cmpa.table.selectRow(2)
+    picks.choose = [str(tmp_path / "bridge.cdp")]
+
+    named_cmpa._extract_these()
+
+    written = tmp_path / "bridge.cdp"
+    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:5699:3200131>"]
+
+
+def test_every_asset_of_an_archive_is_extracted_to_a_folder(named_cmpa, picks, qapp, tmp_path):
+    picks.choose = [str(tmp_path)]
+    named_cmpa.extract_all()
+    wait_for_extraction(named_cmpa, qapp)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091.cdp",
+        "kuid 303030 10092.cdp",
+        "kuid 5699 223000.cdp",
+        "kuid 5699 3200131.cdp",
+        "kuid 5699 320014.cdp",
+    ]
+    assert "5 saved" in named_cmpa.lbl_status.text()
+
+
+def test_the_lists_copied_from_an_archive_match_the_ones_beside_the_pack(named_cmpa, qapp):
+    """The same five assets, the same names: only the order is the archive's.
+
+    The old program wrote those files for the pack, so the lines are compared as
+    sets - a listing is the same listing whoever wrote the file it came from.
+    """
+    named_cmpa.copy_kuid_list()
+    assert sorted(qapp.clipboard().text().split(",")) == sorted(
+        expected_text("5kuids_kuids.txt").split(",")
+    )
+
+    named_cmpa.copy_asset_list()
+    assert sorted(qapp.clipboard().text().splitlines()) == sorted(
+        expected_text("5kuids_assets.txt").splitlines()
+    )
 
 
 # ---------------------------------------------------------------------------

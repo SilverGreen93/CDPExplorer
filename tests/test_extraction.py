@@ -129,6 +129,38 @@ def test_nothing_asked_for_writes_nothing(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# a CMPA archive, which is the other kind of file an asset can come from
+# ---------------------------------------------------------------------------
+def test_an_archive_is_extracted_like_a_pack(tmp_path):
+    chosen = read_assets(SAMPLES / "5kuids.cmpa")
+
+    report = extract_to(chosen, tmp_path)
+
+    assert report.saved == 5
+    assert report.problems == []
+    assert [path.name for path in report.written] == [
+        f"{asset.kuid_text.strip('<>').replace(':', ' ')}.cdp" for asset in chosen
+    ]
+
+
+def test_an_archive_and_a_pack_are_extracted_in_one_run(tmp_path):
+    """The same five assets twice over, each file read once for its own five.
+
+    Both hold the same kuids, so both ask for the same names: the renaming
+    policy is what leaves the archive's copy beside the pack's with a number on
+    it rather than over the top of it.
+    """
+    chosen = read_assets(SAMPLES / "5kuids.cdp") + read_assets(SAMPLES / "5kuids.cmpa")
+
+    report = extract_to(chosen, tmp_path)
+
+    assert report.saved == 10
+    assert report.problems == []
+    assert len(list(tmp_path.iterdir())) == 10
+    assert all(read_assets(path) for path in tmp_path.iterdir())
+
+
+# ---------------------------------------------------------------------------
 # what the files are called
 # ---------------------------------------------------------------------------
 def test_the_naming_the_style_asks_for_is_the_naming_that_happens(tmp_path):

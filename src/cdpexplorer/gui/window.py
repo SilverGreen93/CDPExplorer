@@ -1,11 +1,12 @@
 """The window: menus on top, the file tree on the left, the filtered listing on
 the right, a status line below.
 
-The window holds no parsing of its own - :mod:`cdpexplorer.chump` reads a CDP
-file and :mod:`.table` shows what came back.  What lives here is the ordering
-of the commands, the two dialogs, and the small decisions about when to bother
-a person with a question: opening a file never asks for confirmation, extracting
-always says where the files went.
+The window holds no parsing of its own: :mod:`cdpexplorer.chump` reads a CDP
+file, passing a CMPA archive on to :mod:`cdpexplorer.cmpa`, and :mod:`.table`
+shows what came back.  What lives here is the ordering of the commands, the two
+dialogs, and the small decisions about when to bother a person with a question:
+opening a file never asks for confirmation, extracting always says where the
+files went.
 
 Files are read as they are dropped or added, and the listing grows; "Close all"
 empties it.  Nothing is written anywhere without being asked for.
@@ -51,10 +52,11 @@ from .tree import ASSET_KUID_ROLE, FILE_SOURCE_ROLE, FileTree, TreeFilterBar
 __all__ = ["CdpWindow"]
 
 #: the extensions the window reads: what a drop must be, and what the open
-#: dialog's "all supported" entry offers
-_OPEN_SUFFIXES = (".cdp", ".cdp2", ".chump")
+#: dialog's "all supported" entry offers.  What a file really is comes from its
+#: first four bytes, so these are only what the dialogs and the drop offer.
+_OPEN_SUFFIXES = (".cdp", ".cdp2", ".chump", ".cmpa")
 
-#: what the file dialog offers.  All three at once comes first, because that
+#: what the file dialog offers.  All four at once comes first, because that
 #: is what the eyes want when the question is "which pack is in this folder";
 #: the kinds on their own follow for a folder full of one or the other.
 #: Inside one entry Qt wants the patterns space separated - the semicolons are
@@ -64,6 +66,7 @@ _FILE_FILTER = (
     ";;Trainz CDP files (*.cdp)"
     ";;Trainz CDP2 files (*.cdp2)"
     ";;Chump files (*.chump)"
+    ";;CMPA archives (*.cmpa)"
     ";;All files (*)"
 )
 
@@ -917,8 +920,8 @@ def _dropped_files(event) -> list[str]:
     """The dropped things that are pack files, or nothing at all.
 
     A window that accepts a drop of, say, a folder would then have to say what
-    it does with one, so anything that is not a .cdp, a .cdp2 or a .chump is
-    left for whatever is behind the window to deal with.
+    it does with one, so anything that is not a .cdp, a .cdp2, a .chump or a
+    .cmpa is left for whatever is behind the window to deal with.
     """
     data = event.mimeData()
     if not data.hasUrls():

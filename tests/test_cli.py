@@ -274,6 +274,47 @@ def test_the_cdp2_sample_gives_the_listings_written_beside_it(tmp_path, capsys):
 
 
 # ---------------------------------------------------------------------------
+# a CMPA archive, the other file a person names on the command line
+# ---------------------------------------------------------------------------
+def test_the_command_line_reads_an_archive(tmp_path, capsys):
+    """The same line that opens a pack opens an archive."""
+    archive = copy("5kuids.cmpa", tmp_path)
+
+    assert main([str(archive), "-n", "-q", "--details", "none", "--kuids", "none", "--list"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 5
+    assert lines[1] == "<kuid:303030:10092> Al_trava_2", "the order the archive's records run in"
+
+
+def test_an_archive_extracts_one_cdp_file_per_asset(tmp_path):
+    """What comes out of an archive is a pack, whatever went in."""
+    archive = copy("5kuids.cmpa", tmp_path)
+    out = tmp_path / "out"
+
+    assert main([str(archive), "-q", "--output", str(out)]) == 0
+
+    written = sorted(out.iterdir())
+    assert len(written) == 5
+    assert all(path.suffix == ".cdp" for path in written)
+    assert sum(len(read_assets(path)) for path in written) == 5
+
+
+def test_an_archive_gives_the_listing_written_beside_the_pack_of_the_same_assets(tmp_path):
+    """The same five rows the pack gives, and a Filename column that says which."""
+    archive = copy("5kuids.cmpa", tmp_path)
+    details = tmp_path / "details.csv"
+
+    assert main([str(archive), "-n", "-q", "--details", str(details), "--kuids", "none"]) == 0
+
+    written = rows(details.read_text(encoding="utf-8"))
+    assert sorted(row[:COL_FILENAME] for row in written[1:]) == sorted(
+        row[:COL_FILENAME] for row in rows(expectation("5kuids.csv"))[1:]
+    )
+    assert {row[COL_FILENAME] for row in written[1:]} == {str(archive)}
+
+
+# ---------------------------------------------------------------------------
 # what the extracted files are called
 # ---------------------------------------------------------------------------
 def naming(tmp_path, *switches: str) -> list[str]:

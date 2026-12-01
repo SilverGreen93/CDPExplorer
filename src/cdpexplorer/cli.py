@@ -1,4 +1,4 @@
-"""The command line: list a CDP file, and take its assets out of it.
+"""The command line: list a CDP pack or a CMPA archive, and take its assets out of it.
 
 Everything the window can do with a pack, in one line, for the cases where a
 line is shorter than a window: checking what is in a pack, handing a listing to
@@ -97,13 +97,18 @@ def _parser() -> argparse.ArgumentParser:
     """The switches, with the defaults the plan for this program asks for."""
     parser = argparse.ArgumentParser(
         prog="CDPExplorerCLI",
-        description="List the assets of a Trainz CDP file, and extract them as their own CDP files.",
+        description=(
+            "List the assets of a Trainz CDP pack or CMPA archive, "
+            "and extract them as their own CDP files."
+        ),
         epilog=(
             "example: CDPExplorerCLI test.cdp --output D:\\temp "
             "--details D:\\temp\\test.csv --kuids D:\\temp\\kuid_list.txt"
         ),
     )
-    parser.add_argument("cdp", nargs="?", help="the .cdp, .cdp2 or .chump file to open")
+    parser.add_argument(
+        "cdp", nargs="?", help="the .cdp, .cdp2, .chump or .cmpa file to open"
+    )
     parser.add_argument(
         "-o",
         "--output",

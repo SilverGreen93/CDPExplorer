@@ -4,13 +4,15 @@
 * text=auto
 
 ###############################################################################
-# The CDP files are binary containers, and the .csv and .txt files next to
-# them are the listings they are expected to produce: both must be stored byte
-# for byte, or the tests compare against files git has already rewritten.
+# The CDP packs and CMPA archives are binary containers, and the .csv and .txt
+# files next to them are the listings they are expected to produce: both must be
+# stored byte for byte, or the tests compare against files git has already
+# rewritten.
 ###############################################################################
 *.cdp -text
 *.cdp2 -text
 *.chump -text
+*.cmpa -text
 tests/test_files/** -text
 
 ###############################################################################
