@@ -26,6 +26,7 @@ from cdpexplorer.authors import (
     pack_record,
     parse_reply,
     read_records,
+    reserved_name,
 )
 
 # ---------------------------------------------------------------------------
@@ -83,7 +84,7 @@ def test_a_request_that_cannot_be_made_raises_rather_than_saying_nobody_is_there
 
 
 def test_the_build_in_account_of_negative_ids_is_a_name_like_any_other():
-    """``#-1`` is a real account, and it is the commonest author in old packs."""
+    """``#-1`` answers ``Helpdesk`` on the page, which is why it is not asked."""
     assert parse_reply(BUILTIN, -1) == ("Helpdesk", 1)
 
 
@@ -151,8 +152,12 @@ def test_the_request_is_the_one_the_game_sends():
     assert timeout > 0, "the page is old and slow, so the wait is spelled out"
 
 
-def test_asking_for_a_negative_id_asks_for_it_as_the_page_reads_it():
-    """``#-1`` is a kuid a person sees in an old pack, so it is worth asking."""
+def test_a_negative_id_is_answered_by_the_page_as_any_other():
+    """What the page says about ``#-1`` - which is why this program does not ask.
+
+    The id is settled by :func:`reserved_name` instead, because the account
+    behind the number is a login, not the maker of a built-in asset.
+    """
     asked = []
 
     def open_it(request, *, timeout):
@@ -161,6 +166,46 @@ def test_asking_for_a_negative_id_asks_for_it_as_the_page_reads_it():
 
     assert lookup(-1, opener=open_it) == ("Helpdesk", 1)
     assert asked == [f"{PROFILE_URL}?SearchCriteria=-1&SearchType=1"]
+
+
+# ---------------------------------------------------------------------------
+# the ids that are not accounts
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "user_id,name",
+    [
+        (0, "-"),
+        (-2, "unknown"),
+        (-1, "Auran"),
+        (-3, "Auran"),
+        (-16777032, "Auran"),
+        (474195, ""),
+        (1, ""),
+    ],
+)
+def test_an_id_that_is_not_an_account_has_its_name_written_down_here(user_id, name):
+    assert reserved_name(user_id) == name
+
+
+def test_such_an_id_is_never_read_out_of_the_name_table(where):
+    """An old file may hold ``#-1``; its own name is the one that is shown."""
+    where.write_bytes(
+        pack_record(-1, 1, "Helpdesk") + pack_record(474195, 444195, "VVMM")
+    )
+    cache = AuthorCache(where)
+    assert cache.name(-1) == ""
+    assert cache.name(474195) == "VVMM"
+    assert len(cache) == 1
+
+
+def test_such_an_id_is_never_written_to_the_name_table(where):
+    cache = AuthorCache(where)
+    cache.add(-1, "Helpdesk", 1)
+    cache.add(0, "Auran", 6869)
+    cache.add(-2, "someone", 3)
+    cache.save()
+    assert where.read_bytes() == b""
+    assert len(cache) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -241,13 +286,13 @@ def test_no_file_yet_is_no_names_and_no_complaint(where):
 def test_a_name_learned_once_is_on_the_file_and_in_the_next_window(where):
     cache = AuthorCache(where)
     cache.add(474195, "VVMM", 444195)
-    cache.add(-1, "Helpdesk", 1)
+    cache.add(393457, "shaggy_PL", 363457)
     cache.save()
 
     again = AuthorCache(where)
     assert again.broken == ""
     assert again.name(474195) == "VVMM"
-    assert again.name(-1) == "Helpdesk"
+    assert again.name(393457) == "shaggy_PL"
     assert len(again) == 2
 
 

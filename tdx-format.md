@@ -36,13 +36,23 @@ The game's own copy wraps the same records in a container with a count in front 
 
 Total `12 + name length`. The three fields after the length are read straight off the end of the name, so a record is only as long as its own length field says, and the next record starts immediately after it.
 
-The two ids are the same numbers the game uses elsewhere. A kuid's user id half is 21 bits and signed, so `#-1`, the maker of every built-in asset, is a user id a person actually sees in an old pack; it is stored as `FF FF FF FF` and read back as `-1`. CDP Explorer writes and reads both ids that way, as 32-bit two's complement.
+The two ids are the same numbers the game uses elsewhere, written as 32-bit two's complement: a kuid's user id half is 21 bits and signed, so the `#-1` a person sees on every built-in asset is stored as `FF FF FF FF` and read back as `-1`. A reader that assumes unsigned ids turns those into 4,294,967,295 and stops matching the kuids it is supposed to explain.
+
+## The ids that are not accounts
+
+Three of those numbers were never accounts, and CDP Explorer answers them itself instead of asking a server that gives other names for them:
+
+| User id | What it means in a kuid            | Shown as  |
+|---------|------------------------------------|-----------|
+| `0`     | the asset has nobody written after it | `-`     |
+| `-2`    | Trainz's own word for a maker it does not know | `unknown` |
+| any other negative id | content Trainz ships as its own, which is what `#-1` on a built-in asset says; a broken kuid's overflowed id lands here too | `Auran` |
+
+The page answers differently, because it answers for logins rather than for assets: `SearchCriteria=-1` returns `Helpdesk` and `SearchCriteria=0` returns `Auran` with profile id 6869. Those are true about the accounts and useless about an asset whose kuid says `#-1`, so such an id is never queried and never written to the name table - and one found in an old file is passed over when the file is read, in case it got there from the game or from an earlier build.
 
 ## The names the game stores
 
-Walking the chain in the copy examined:
-
-The chain walks end to end; the figures behind the word "checked" are for the 1,968 records from `vvmm` to the end of the chain, the ones read forward.
+The chain walks end to end in the copy examined; the figures behind the word "checked" are for the 1,968 records read forward from `vvmm` to the end of the chain.
 
 | Observed                                     | Value                                                            |
 |----------------------------------------------|------------------------------------------------------------------|
@@ -57,22 +67,24 @@ The chain walks end to end; the figures behind the word "checked" are for the 1,
 | User ids above `0x7FFFFFFF`                  | none in this copy                                                |
 | Order                                        | not sorted by either id; `vvmm` sits among ids near 40,000        |
 
-A user id of 0 is a real account, not an empty slot: the profile page answers `userid 0, profileid 6869, username Auran`, which is exactly the record the game keeps. A reader that skips records with a zero id - the obvious thing to do - loses it.
+A user id of 0 is a record like any other in the game's table - `auran`, profile id 6,869 - and the profile page answers the same pair for `SearchCriteria=0`. A reader that skips records with a zero id, the obvious thing to do, loses an account that exists; what this program does with id 0 in an *asset's* kuid is [settled without asking](#the-ids-that-are-not-accounts).
 
 ## Example: this program's file
 
-`local_assets.tdx` after three lookups:
+`local_assets.tdx` after three lookups, every one of them an answer this program actually got:
 
 ```text
 00000000: 05 00 00 00 56 56 4D 4D 00 23 C7 06 00 53 3C 07  ....VVMM.#...S<.
-00000010: 00 09 00 00 00 48 65 6C 70 64 65 73 6B 00 01 00  .....Helpdesk...
-00000020: 00 00 FF FF FF FF 0A 00 00 00 73 68 61 67 67 79  ..........shaggy
-00000030: 5F 50 4C 00 C1 8B 05 00 F1 00 06 00              _PL.........
+00000010: 00 0D 00 00 00 62 61 72 72 79 5F 74 72 61 69 6E  .....barry_train
+00000020: 7A 00 86 2A 04 00 B6 9F 04 00 0A 00 00 00 73 68  z..*..........sh
+00000030: 61 67 67 79 5F 50 4C 00 C1 8B 05 00 F1 00 06 00  aggy_PL.........
 ```
 
 * `05 00 00 00` `VVMM\0` `444195` `474195`
-* `09 00 00 00` `Helpdesk\0` `1` `-1` (`FF FF FF FF`)
+* `0D 00 00 00` `barry_trainz\0` `273030` `303030`
 * `0A 00 00 00` `shaggy_PL\0` `363457` `393457`
+
+No negative user id appears here, because such an id is never asked about. The codec still reads and writes them - `pack_record(-1, 1, "Helpdesk")` round-trips - so a file that does hold one, whether it came from the game or from another tool, is understood rather than refused.
 
 ## Example: the same record inside the game's file
 
@@ -124,8 +136,9 @@ The walk stops rather than resynchronising. A name table is small and cheap to r
 | Encoding of the name| one byte per character, Windows codepage            | UTF-8                                                     |
 | Who is in it        | every account the game was told about               | only accounts this program looked up, on this computer    |
 | Not-found answers   | kept in `UserData/cache/internet/*.php` for the run | not written down at all, so they are asked again          |
+| Ids that are not accounts | records like any other, `auran` at id 0 among them | never written, and read past if found: named from the table [above](#the-ids-that-are-not-accounts) |
 
-Case and encoding are the two to know before pointing another program at this file: the bytes of a `vvmm` record here read `VVMM`, and a name with an accented letter here is two bytes rather than one.
+Case and encoding are the two to know before pointing another program at this file: the bytes of a `vvmm` record here read `VVMM`, a name with an accented letter here is two bytes rather than one, and the ids this program declines to name are absent rather than wrong.
 
 ## Where the names come from
 
@@ -145,6 +158,6 @@ username VVMM         }
 }
 ```
 
-A leading status line, then one block of braces per record, each line a word and a value, the value quoted when it holds a space (`result "NOT FOUND"`, and a `username` quoted the same way when an account name contains one). A block without a `username` is the account not being there; a block whose `userid` is not the one asked for is ignored. Negative ids are asked for as written: `SearchCriteria=-1` answers `Helpdesk`.
+A leading status line, then one block of braces per record, each line a word and a value, the value quoted when it holds a space (`result "NOT FOUND"`, and a `username` quoted the same way when an account name contains one). A block without a `username` is the account not being there; a block whose `userid` is not the one asked for is ignored. Only ids that are accounts are asked for - see [The ids that are not accounts](#the-ids-that-are-not-accounts).
 
 This program asks one id at a time with a pause between requests - the page answers in about a third of a second - and only for ids that are in an opened pack and not already in the table. A name is written as soon as it arrives, so a program closed halfway through a run of lookups keeps what it already paid for.

@@ -20,7 +20,9 @@ window hands over the ids it does not have a name for, one HTTP request per id,
 and the answers land back as signals.  An id the server does not know is left
 without a name - the listing keeps showing ``#4033655`` - and it is deliberately
 not written to the file, because the answer belongs to the server and an account
-can appear later; the game re-asks those too.
+can appear later; the game re-asks those too.  The ids that were never accounts -
+``#0``, ``#-2``, and every other negative one - are named by :func:`reserved_name`
+instead of asked for, and are kept out of the file in both directions.
 
 The file itself is the record stream Trainz writes into ``assets.tdx``, described
 in ``tdx-format.md``: a length, the name, two numbers, over and over.  Same bytes,
@@ -38,12 +40,14 @@ from .settings import settings_file
 
 __all__ = [
     "AUTHORS_NAME",
+    "RESERVED_NAMES",
     "AuthorCache",
     "authors_file",
     "lookup",
     "parse_reply",
     "read_records",
     "pack_record",
+    "reserved_name",
 ]
 
 #: the cache's own file, named as Trainz names its user table
@@ -63,6 +67,31 @@ USER_AGENT = "TANE/5.0"
 
 #: how long to wait for one answer before giving up on it
 LOOKUP_TIMEOUT = 15.0
+
+#: the author ids that are not accounts, settled here rather than asked for:
+#: an asset with nobody written after it, and a maker Trainz does not know
+RESERVED_NAMES = {0: "-", -2: "unknown"}
+
+#: and every other negative id belongs to the game's own maker
+BUILTIN_AUTHOR_NAME = "Auran"
+
+
+def reserved_name(user_id: int) -> str:
+    """What an author id always means, or nothing when it is a real account.
+
+    The negative ids are the game's own.  ``#-2`` stands for a maker nobody
+    knows, ``#0`` for nobody at all, and the rest of them - ``#-1`` above all,
+    which every built-in asset carries, along with the overflowed ones a broken
+    kuid produces - are Auran's own files.  The page gives those numbers other
+    answers (``Auran`` for ``0``, ``Helpdesk`` for ``-1``), which is a story
+    about old logins rather than about the assets, so the names are settled
+    here: such an id is never asked about, and a name read out of the file for
+    one is passed over.
+    """
+    named = RESERVED_NAMES.get(user_id)
+    if named:
+        return named
+    return BUILTIN_AUTHOR_NAME if user_id < 0 else ""
 
 
 class AuthorCache:
@@ -99,7 +128,9 @@ class AuthorCache:
             )
             return 0
         for user_id, profile_id, name in read_records(data):
-            self._names[user_id] = (name, profile_id)
+            # an id with a name of its own already is not an account to remember
+            if not reserved_name(user_id):
+                self._names[user_id] = (name, profile_id)
         return len(self._names)
 
     def name(self, user_id: int) -> str:
@@ -108,8 +139,12 @@ class AuthorCache:
         return found[0] if found else ""
 
     def add(self, user_id: int, name: str, profile_id: int = 0) -> None:
-        """Remember that ``user_id`` belongs to ``name``."""
-        if name:
+        """Remember that ``user_id`` belongs to ``name``.
+
+        An id with a name of its own is not remembered, so a stray answer about
+        ``#-1`` never lands in the file next to the name this program uses.
+        """
+        if name and not reserved_name(user_id):
             self._names[user_id] = (name, profile_id)
 
     def save(self) -> None:

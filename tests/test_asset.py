@@ -103,12 +103,27 @@ def test_a_row_is_the_columns_in_order():
     [
         ("<kuid:474195:10010>", "#474195"),
         ("<kuid2:132952:131304:10>", "#132952"),
-        ("<kuid:-1:100503>", "#-1"),
-        ("<kuid:16777400:123456>", "#-16777032"),
     ],
 )
 def test_the_author_is_the_user_id_half_of_the_kuid(text, author):
     """Two assets by the same maker share the column, whatever their kuids say."""
+    asset = an_asset(kuid=Kuid(text))
+    assert asset.author_text == author
+    assert asset.row()[COL_AUTHOR] == author
+
+
+@pytest.mark.parametrize(
+    "text,author",
+    [
+        ("<kuid:0:100503>", "-"),
+        ("<kuid:-2:100503>", "unknown"),
+        ("<kuid:-1:100503>", "Auran"),
+        ("<kuid:16777400:123456>", "Auran"),
+        ("<kuid2:0:100503:0>", "-"),
+    ],
+)
+def test_an_author_id_that_is_not_an_account_has_a_name_of_its_own(text, author):
+    """Nobody, an unknown maker and the built-in assets are settled, not asked."""
     asset = an_asset(kuid=Kuid(text))
     assert asset.author_text == author
     assert asset.row()[COL_AUTHOR] == author

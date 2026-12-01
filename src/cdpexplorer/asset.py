@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .authors import reserved_name
 from .kuid import Kuid
 
 __all__ = [
@@ -106,8 +107,14 @@ class Asset:
         front of the number marks it out as somebody's id rather than the id of
         the asset, and it is what is shown until a server says the name behind
         that id - ``VVMM`` for ``#474195``.
+
+        Four ids need no server and no setting, because they were never
+        accounts: ``#0`` is an asset with nobody written after it and shows as
+        ``-``, ``#-2`` is Trainz's own word for a maker it does not know, and
+        every other negative id - ``#-1`` on every built-in asset, and the
+        overflowed ones a broken kuid carries - is one of Auran's own files.
         """
-        return self.author_name or f"#{self.kuid.user_id}"
+        return self.author_name or reserved_name(self.kuid.user_id) or f"#{self.kuid.user_id}"
 
     def row(self) -> list[str]:
         """The asset as one listing row, in column order."""

@@ -3212,6 +3212,28 @@ def test_the_author_table_is_a_file_beside_the_settings():
     assert name_cache.authors_file() == kept.settings_file().parent / "local_assets.tdx"
 
 
+def test_an_author_id_that_is_not_an_account_is_named_without_asking(qapp, page):
+    """``#0``, ``#-2`` and the rest of the negatives are settled on the spot."""
+    page.names[303030] = ("barry_trainz", 273030)
+    win = CdpWindow()
+    win.settings.resolve_authors = True
+    win.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:0:100503>"), source=Path("built-in.cdp")),
+            Asset(kuid=Kuid("<kuid:-2:100503>"), source=Path("built-in.cdp")),
+            Asset(kuid=Kuid("<kuid:-1:100503>"), source=Path("built-in.cdp")),
+            Asset(kuid=Kuid("<kuid:16777400:123456>"), source=Path("broken.cdp")),
+            Asset(kuid=Kuid("<kuid:303030:10091>"), source=Path("5kuids.cdp")),
+        ]
+    )
+    win._start_author_lookup()
+    wait_for_names(win)
+
+    assert page.asked == [303030], "an id that is nobody is not worth a request"
+    assert author_texts(win) == ["-", "unknown", "Auran", "Auran", "barry_trainz"]
+    win.close()
+
+
 def test_turning_the_names_off_puts_the_numbers_back(window, page, monkeypatch):
     opened_with_names(
         window, page, {303030: ("Al Trava", 300030), 5699: ("wx_route", 5699)}

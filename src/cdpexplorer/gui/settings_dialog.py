@@ -112,7 +112,9 @@ class SettingsDialog(QDialog):
         self.resolve_authors.setToolTip(
             "Ask Auran which account each author id belongs to, one id at a time, "
             "and remember the answers in local_assets.tdx next to the settings "
-            "file. An id the server does not know stays shown as #id."
+            "file. An id the server does not know stays shown as #id. The ids that "
+            "are not accounts - #0, #-2 and the other negative ones - are named "
+            "without asking, whatever this tick says."
         )
         author_box.addWidget(self.resolve_authors)
 
@@ -170,7 +172,10 @@ class SettingsDialog(QDialog):
             return self.authors.broken
         known = len(self.authors)
         if not known:
-            return "No account names are known yet, so every id on show is a number."
+            return (
+                "No account names are known yet, so every account on show is a "
+                "number - the ids that are not accounts are named either way."
+            )
         where = self.authors.where.name
         return f"{where} holds {known} account name{'s' if known != 1 else ''}."
 

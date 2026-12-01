@@ -46,7 +46,7 @@ from PyQt6.QtWidgets import (
 
 from .. import export
 from ..asset import Asset
-from ..authors import AuthorCache
+from ..authors import AuthorCache, reserved_name
 from ..chump import (
     ChumpError,
     SavePolicy,
@@ -1150,15 +1150,20 @@ class CdpWindow(QMainWindow):
         """Fill the Author column with account names, a few at a time.
 
         Nothing happens when the setting is off, and nothing is asked for an id
-        the cache already knows or this session already asked about, so opening
-        ten packs after the first one costs no requests at all.  The run sits in
-        the background: it does not take over the bar and Cancel button in the
-        status line, because opening a pack and extracting one are the runs a
-        person might want to stop, and those two keep the bar to themselves.
+        the cache already knows, an id this session already asked about, or one
+        of the ids that were never accounts - so opening ten packs after the
+        first one costs no requests at all.  The run sits in the background: it
+        does not take over the bar and Cancel button in the status line, because
+        opening a pack and extracting one are the runs a person might want to
+        stop, and those two keep the bar to themselves.
         """
         if not self.settings.resolve_authors:
             return
-        wanted = {asset.kuid.user_id for asset in self.table.assets if asset.author_name == ""}
+        wanted = {
+            asset.kuid.user_id
+            for asset in self.table.assets
+            if not asset.author_name and not reserved_name(asset.kuid.user_id)
+        }
         if self.author_worker is not None and self.author_worker.isRunning():
             # a run is already asking; what these files add is asked when that
             # one is through, so no id is ever asked about twice at once

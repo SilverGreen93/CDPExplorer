@@ -218,8 +218,13 @@ menu item asks for it.
   id at a time in the background, and remembered in `local_assets.tdx` next to
   the settings file so the same account is never asked about twice. An id the
   server has no account for keeps its number, and nothing is asked at all until
-  you ask for it. The format of that file, which is the one Trainz uses for the
-  same table, is in [tdx-format.md](tdx-format.md).
+  you ask for it. Four ids need no asking whatever the setting says, because they
+  were never accounts: `#0` is an asset with nobody written after it and shows as
+  `-`, `#-2` is Trainz's own word for a maker it does not know and shows as
+  `unknown`, and any other negative id - `#-1` on every built-in asset, and the
+  overflowed id a broken kuid carries - shows as `Auran`. The format of that
+  file, which is the one Trainz uses for the same table, is in
+  [tdx-format.md](tdx-format.md).
 - KUID, Username, Author, Kind, Class, Build and Region always take exactly the
   width their widest entry needs; Era and Description you can resize by hand, and
   Description soaks up whatever width is left over. The grid has no Filename
@@ -358,7 +363,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         541 tests
+tests/                         554 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
