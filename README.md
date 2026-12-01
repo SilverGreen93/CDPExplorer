@@ -159,7 +159,8 @@ menu item asks for it.
 - **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
   details - the whole listing again, in the three shapes the Assets menu copies
   it in: one run of kuids, one line per asset, or CSV rows in the grid's
-  columns; then Settings... (Ctrl+,).
+  columns, Filename and all when more than one pack is open; then Settings...
+  (Ctrl+,).
 - **Assets**, calling itself **Asset** while one row is picked out, is the menu
   a right click shows, filled from the same list of commands, so the words and
   the shortcuts are the same in both places - and the word in the bar says which
@@ -196,11 +197,13 @@ menu item asks for it.
 - KUID, Username, Kind, Class, Build and Region always take exactly the width
   their widest entry needs; Era and Description you can resize by hand, and
   Description soaks up whatever width is left over. The grid has no Filename
-  column. A saved CSV adds one when the rows it holds came from more than one
-  pack - `Export Asset details...` decides by the rows it was given, whichever
-  menu it came from, and the rows the File menu gives it are every opened pack -
-  and leaves it out when they all came from one pack, where it would say the same
-  thing on every line.
+  column. `Export Asset details...` and `Copy Asset details` add one when the
+  rows they were given came from more than one pack, and leave it out when they
+  all came from one, where it would say the same thing on every line - the
+  decision is made by the rows, whichever menu asked for them, and the rows the
+  File and Edit menus ask with are every opened pack. A saved file gets the
+  column names above the rows; a copied run does not, so it lines up with the
+  grid.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
   kuid the files and folders the asset carries, in the order the pack lists
@@ -274,7 +277,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         408 tests
+tests/                         411 tests
 tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

@@ -19,6 +19,7 @@ __all__ = [
     "asset_list_text",
     "csv_rows_text",
     "csv_text",
+    "detail_rows_text",
     "kuid_list_text",
     "write_listing",
 ]
@@ -32,11 +33,26 @@ def csv_text(assets: list[Asset]) -> str:
 def csv_rows_text(assets: list[Asset], header: bool = False) -> str:
     """The assets as CSV rows in the grid's columns, so a paste lines up.
 
-    The grid shows no Filename column, and neither does this.  A listing saved
-    to a file decides for itself whether that column is worth writing:
-    :func:`csv_text` is the same rows with it.
+    The grid shows no Filename column, and neither does this.  A listing of
+    "asset details" decides that column for itself: :func:`detail_rows_text`.
     """
     return _rows(assets, header=header, columns=GRID_COLUMNS)
+
+
+def detail_rows_text(assets: list[Asset], header: bool) -> str:
+    """The assets as CSV rows, with the Filename column when packs are mixed.
+
+    This is what the window's "Asset details" copies and saves.  Rows that all
+    came from one pack need the grid's eight columns and no more - a ninth
+    saying which pack they came from would say the same thing on every line -
+    while rows spread over more than one pack do need it, because there the
+    question it answers has more than one answer.
+
+    ``header`` writes the column names above the rows, which a saved file wants
+    and a clipboard paste next to the grid does not.
+    """
+    mixed = len({asset.source for asset in assets}) > 1
+    return _rows(assets, header=header, columns=COLUMNS if mixed else GRID_COLUMNS)
 
 
 def _rows(assets: list[Asset], header: bool, columns: tuple[str, ...]) -> str:

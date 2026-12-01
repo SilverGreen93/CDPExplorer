@@ -441,7 +441,7 @@ class CdpWindow(QMainWindow):
             self._copy(export.asset_list_text(assets), "asset list")
 
     def copy_all_rows(self) -> None:
-        """Edit menu: every opened asset as CSV rows in the grid's columns."""
+        """Edit menu: every opened asset as CSV rows, columns the rows need."""
         assets = self._whole_listing("copy")
         if assets:
             self._copy(_rows_of(assets), "asset details")
@@ -461,11 +461,11 @@ class CdpWindow(QMainWindow):
         self._copy(export.asset_line(asset), "asset")
 
     def _copy_rows(self) -> None:
-        """Put the assets on the clipboard as CSV rows, the grid's columns.
+        """Put the assets on the clipboard as CSV rows, with no header row.
 
-        Those eight columns and no more, whatever the listing holds: a paste is
-        meant to line up with the grid, which has no Filename column either.  A
-        listing written to a file decides that column for itself.
+        The grid's columns, plus the Filename column when the rows spread over
+        more than one pack: the same decision a saved listing makes, so a paste
+        says the same thing about the same rows that the file would have.
         """
         assets = self._asked_many()
         if assets:
@@ -550,17 +550,16 @@ class CdpWindow(QMainWindow):
     def _write_rows(self, assets: list[Asset]) -> None:
         """Ask for a .csv file and write the rows with a header row above them.
 
-        The grid's eight columns, plus the Filename column at the end of a row
-        when the rows came from more than one pack.  That column answers "which
-        pack did this row come from", and it is worth writing only when a file of
-        these rows has more than one pack in it to tell apart: one pack open, or
-        one pack's branch asked about, and every line would say the same thing.
+        Whether the Filename column goes in is decided by the rows themselves,
+        exactly as the clipboard copies decide it: see
+        :func:`cdpexplorer.export.detail_rows_text`.
         """
-        if len({asset.source for asset in assets}) > 1:
-            text = export.csv_text(assets)
-        else:
-            text = export.csv_rows_text(assets, header=True)
-        self._write_listing("Export Asset details...", "assets.csv", _CSV_FILTER, text)
+        self._write_listing(
+            "Export Asset details...",
+            "assets.csv",
+            _CSV_FILTER,
+            export.detail_rows_text(assets, header=True),
+        )
 
     def _write_listing(self, title: str, stem: str, file_filter: str, text: str) -> None:
         """Ask for a file, starting where the listing points, and write into it."""
@@ -910,8 +909,8 @@ class CdpWindow(QMainWindow):
 
 
 def _rows_of(assets: list[Asset]) -> str:
-    """The assets as CSV rows in the grid's columns, with no line at the end."""
-    return export.csv_rows_text(assets).rstrip("\r\n")
+    """The assets as CSV rows: no header row, and no line at the end."""
+    return export.detail_rows_text(assets, header=False).rstrip("\r\n")
 
 
 def _dropped_files(event) -> list[str]:

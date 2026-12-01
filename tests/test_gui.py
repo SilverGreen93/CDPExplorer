@@ -1166,6 +1166,43 @@ def test_the_root_of_the_tree_is_written_with_the_filename_column(
     assert csv_header(target) == list(COLUMNS)
 
 
+def test_copied_rows_from_two_packs_carry_the_filename_column(two_packs, qapp):
+    """The clipboard decides the column exactly as a saved listing would.
+
+    Two rows from two packs, so the ninth column is the answer to a question
+    with more than one answer - and no header row, because a paste goes next to
+    the grid, not into a file.
+    """
+    choose_rows(two_packs, 0, 5)
+
+    asset_item(two_packs, "Copy Asset details").trigger()
+
+    rows = list(csv.reader(io.StringIO(qapp.clipboard().text())))
+    assert len(rows) == 2
+    assert all(len(row) == len(COLUMNS) for row in rows)
+    assert {Path(row[-1]).name for row in rows} == {"5kuids.cdp", "wozek lxd2.cdp"}
+
+
+def test_copied_rows_from_one_pack_leave_the_filename_column_out(two_packs, qapp):
+    """The same two packs open, and three rows out of one of them."""
+    choose_rows(two_packs, 0, 1, 2)
+
+    asset_item(two_packs, "Copy Asset details").trigger()
+
+    rows = list(csv.reader(io.StringIO(qapp.clipboard().text())))
+    assert len(rows) == 3
+    assert all(len(row) == len(GRID_COLUMNS) for row in rows)
+
+
+def test_the_edit_menu_copy_spans_the_packs_it_copies(two_packs, qapp):
+    """The whole listing is more than one pack, so the column goes in."""
+    menu_item(two_packs, "Edit", "Copy Asset details").trigger()
+
+    rows = list(csv.reader(io.StringIO(qapp.clipboard().text())))
+    assert len(rows) == 6
+    assert all(len(row) == len(COLUMNS) for row in rows)
+
+
 # ---------------------------------------------------------------------------
 # extracting
 # ---------------------------------------------------------------------------
