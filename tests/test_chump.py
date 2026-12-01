@@ -525,6 +525,38 @@ def test_a_name_holding_a_build_number_keeps_its_dots(tmp_path, one_asset):
     assert written.name == "wozek_lxd2_268_1.5_kuid_393457_13.cdp"
 
 
+@pytest.mark.parametrize("suffix", [".cdp", ".cdp2"])
+def test_a_pack_is_written_under_the_ending_it_is_asked_for(tmp_path, one_asset, suffix):
+    """A ``.cdp2`` is the same container, so it is only a different name.
+
+    The game hands its packs out under that ending, and a file asked for by
+    name is written under that name - the numbered siblings a taken name gets
+    included.  Both endings read back as the asset that went in.
+    """
+    source, asset = one_asset
+    data = extract_asset(source, asset=asset)
+    name = tmp_path / "wozek lxd2"
+    first = write_asset(data, name, suffix=suffix)
+    second = write_asset(data, name, SavePolicy.RENAME, suffix=suffix)
+
+    assert first != second
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        f"wozek lxd2 (1){suffix}",
+        f"wozek lxd2{suffix}",
+    ]
+    for path in tmp_path.iterdir():
+        assert read_assets(path)[0].kuid == asset.kuid
+
+
+def test_an_ending_written_into_the_name_is_not_doubled(tmp_path, one_asset):
+    """A name typed out in full is the file, not a stem to hang an ending on."""
+    source, asset = one_asset
+    written = write_asset(
+        extract_asset(source, asset=asset), tmp_path / "wozek lxd2.cdp2", suffix=".cdp2"
+    )
+    assert written.name == "wozek lxd2.cdp2"
+
+
 @pytest.mark.parametrize(
     "spelled,expected",
     [("rename", SavePolicy.RENAME), ("OVERWRITE", SavePolicy.OVERWRITE), ("skip", SavePolicy.SKIP),

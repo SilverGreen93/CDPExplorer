@@ -94,7 +94,8 @@ folder the pack is in and prints both listings on stdout.
 
 - The file named can be a `.cdp`, a `.cdp2` or a loose `.chump`: what a file is
   comes from its first bytes, so a pack renamed by hand or by a download is
-  still read for what it holds. What is extracted is a `.cdp` in every case.
+  still read for what it holds. What the command line extracts is a `.cdp` in
+  every case; naming the ending is the window's file dialog, which takes either.
 - **`-o`** sends the extracted assets elsewhere. No `-o` means beside the pack,
   which is what makes `cdpexplorer D:\trainz\packs\foo.cdp` do the obvious thing.
 - **`-d` / `-k`** are the two listings: the CSV table and the kuid list. A name
@@ -158,8 +159,10 @@ menu item asks for it.
   commands, so the words and the shortcuts are the same in both places. One row
   picked out gives that asset's items - Copy KUID (Ctrl+C), Copy Asset (kuid and
   name together, Ctrl+I), Copy Asset details (the row as CSV text) and Extract as
-  individual CDP... (Ctrl+X), which asks for one `.cdp` file to write - the only
-  kind offered, since it is the only kind that can be written. A run of rows
+  individual CDP... (Ctrl+X), which asks for one file to write and offers both
+  `*.cdp` and `*.cdp2` - one container under either ending, and the ending you
+  type is the ending that gets written. Only a loose `.chump` cannot be written,
+  so a name ending that way comes out as `.cdp`. A run of rows
   gives the listing's items instead: the same three copies for the whole group,
   with the same three keys on them - Ctrl+C the kuids of every row picked, Ctrl+I
   the kuid and name of each, one per line, Ctrl+X the whole run as one `.cdp`
@@ -214,10 +217,11 @@ menu item asks for it.
 - Settings... names an extracted asset by a pattern you type: text with
   `$kuid`, `$username` and `$build` written into it, so `$kuid_$username`
   gives `kuid 303030 10091_Al_trava_1.cdp` - everything else in the pattern
-  is written as it stands, and `.cdp` is always the extension added at the
-  end. The example name right under the box shows what the pattern makes as
-  you type. The two ticks (`--underscores`, `--kuid2`) and the collision
-  choice sit under it.
+  is written as it stands, and `.cdp` is the extension added when a folder full
+  of assets is named by the pattern; one file named by hand in the dialog keeps
+  the ending it was given. The example name right under the box shows what the
+  pattern makes as you type. The two ticks (`--underscores`, `--kuid2`) and the
+  collision choice sit under it.
 - The window comes back the size it was closed at, and maximized if it was
   closed maximized; un-maximizing it goes back to that remembered size rather
   than to the screen's.
@@ -252,7 +256,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         385 tests
+tests/                         390 tests
 tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
@@ -350,7 +354,9 @@ against says the same: it starts with `ACS$` and holds the usual tags of a pack 
 `package-version`, `username`. It turned out to hold the very same ten assets as
 a `.cdp` in the same folder, byte for byte, in a different order and with
 `username unknown` where the other had `username leventeb`. Nothing here asks
-what a file is called, so a pack opens the same way under any of these endings.
+what a file is called, so a pack opens the same way under any of these endings,
+and an asset extracted to a name you type is written under either of the two
+that a pack goes by.
 
 ## Related software
 

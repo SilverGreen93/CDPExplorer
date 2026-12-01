@@ -448,17 +448,22 @@ def test_an_asset_of_a_pack_named_cdp2_comes_out_as_a_cdp_file(named_cdp2, picks
     assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:330374:1144>"]
 
 
-def test_an_asset_named_with_a_cdp2_answer_is_written_as_a_cdp(named_cdp2, picks, tmp_path):
-    """The ending the dialog answers with is taken off, whatever it was."""
-    out = tmp_path / "out"
-    out.mkdir()
+def test_an_asset_asked_for_with_a_cdp2_name_is_written_as_one(named_cdp2, picks, tmp_path):
+    """The ending the dialog answers with is the ending that gets written.
+
+    A ``.cdp2`` is the same container under the other name, which is how these
+    packs arrive from the game, so "one.cdp2" is not a name the program argues
+    with - and what it wrote reads back as the asset that went in.
+    """
     named_cdp2.table.clearSelection()
     named_cdp2.table.selectRow(0)
-    picks.choose = [str(out / "one.cdp2")]
+    picks.choose = [str(tmp_path / "one.cdp2")]
 
     named_cdp2._extract_these()
 
-    assert [path.name for path in out.iterdir()] == ["one.cdp"]
+    assert [path.name for path in tmp_path.iterdir()] == ["one.cdp2"]
+    written = tmp_path / "one.cdp2"
+    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:330374:1142>"]
 
 
 def test_the_lists_copied_from_a_cdp2_match_the_files_beside_it(named_cdp2, qapp):
@@ -1163,14 +1168,20 @@ def test_one_asset_extracted_from_the_menu_goes_to_the_file_it_is_named(
     assert "Wrote" in five_st.lbl_status.text()
 
 
-def test_the_extract_dialog_offers_one_kind_of_file_only(five_st, picks, tmp_path):
-    """An asset coming out of a pack is a CDP file: nothing else is on offer."""
+def test_the_extract_dialog_offers_the_two_pack_endings(five_st, picks, tmp_path):
+    """A .cdp and a .cdp2 are the same container, so both are on offer.
+
+    A loose .chump is the kind that cannot be written, and it is the one that
+    is missing from the list.
+    """
     five_st.table.clearSelection()
     five_st.table.selectRow(0)
     picks.choose = [str(tmp_path / "one.cdp")]
     five_st._extract_these()
 
-    assert picks.asked[0][3] == "CDP files (*.cdp)"
+    entries = picks.asked[0][3].split(";;")
+    assert [entry.partition(" (")[0] for entry in entries] == ["CDP files", "CDP2 files"]
+    assert entries[0].endswith("(*.cdp)") and entries[1].endswith("(*.cdp2)")
 
 
 def test_an_extraction_named_as_a_chump_is_still_written_as_a_CDP(
@@ -1182,6 +1193,35 @@ def test_an_extraction_named_as_a_chump_is_still_written_as_a_CDP(
     five_st._extract_these()
 
     assert [path.name for path in tmp_path.iterdir()] == ["kuid 303030 10091.cdp"]
+
+
+def test_an_extraction_named_as_a_cdp2_is_written_under_that_ending(
+    five_st, picks, tmp_path
+):
+    """The ending asked for is the ending written, whatever the asset came out of.
+
+    The pack on the other side of the write is a pack either way, so the file
+    that comes out of a .cdp reads back the same under either name.
+    """
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    picks.choose = [str(tmp_path / "kuid 303030 10091.cdp2")]
+    five_st._extract_these()
+
+    written = tmp_path / "kuid 303030 10091.cdp2"
+    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:303030:10091>"]
+
+
+def test_a_cdp2_name_already_taken_gets_a_number(five_st, picks, tmp_path):
+    """Two asks for one name write two files, both under that ending."""
+    five_st.table.clearSelection()
+    five_st.table.selectRow(0)
+    named = str(tmp_path / "same.cdp2")
+    picks.choose = [named, named]
+    five_st._extract_these()
+    five_st._extract_these()
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["same (1).cdp2", "same.cdp2"]
 
 
 def test_extracting_with_nothing_selected_says_so(window, picks, tmp_path):

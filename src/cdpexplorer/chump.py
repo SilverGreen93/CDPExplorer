@@ -468,24 +468,34 @@ def _find_asset(source: Path, kuid: Kuid) -> Asset | None:
     return None
 
 
-def write_asset(data: bytes, base_path: str | Path, policy: SavePolicy = SavePolicy.RENAME) -> Path | None:
-    """Write one extracted asset to ``<base_path>.cdp``, following ``policy``.
+def write_asset(
+    data: bytes,
+    base_path: str | Path,
+    policy: SavePolicy = SavePolicy.RENAME,
+    suffix: str = ".cdp",
+) -> Path | None:
+    """Write one extracted asset to ``<base_path><suffix>``, following ``policy``.
+
+    ``suffix`` is the ending to write under: ``.cdp`` as usual, ``.cdp2`` when
+    the file was asked for under that one, which is the ending the game gives
+    the packs it downloads.  Both hold the same container, so only the name
+    differs.
 
     Returns the file that was written, or None when a ``SKIP`` policy left an
     existing file alone.
     """
     base = Path(base_path)
-    # The name is only known to want a .cdp once it is on disk, and its parts
+    # The name is only known to want an ending once it is on disk, and its parts
     # may hold dots of their own - a build number is spelled "2.4" - so the
     # extension is added here rather than swapped in with with_suffix(), which
     # would read "wozek_1.5_kuid_393457_13" as ending in ".5_kuid_393457_13".
-    target = base if base.suffix.lower() == ".cdp" else base.parent / (base.name + ".cdp")
+    target = base if base.suffix.lower() == suffix.lower() else base.parent / (base.name + suffix)
     if target.exists() and policy is not SavePolicy.OVERWRITE:
         if policy is SavePolicy.SKIP:
             return None
         index = 1
         while True:
-            target = base.parent / f"{base.name} ({index}).cdp"
+            target = base.parent / f"{base.name} ({index}){suffix}"
             if not target.exists():
                 break
             index += 1

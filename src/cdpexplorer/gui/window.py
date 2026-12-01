@@ -73,11 +73,15 @@ _FILE_FILTER = (
 _TXT_FILTER = "Text files (*.txt);;All files (*)"
 _CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
-#: what the extraction dialog offers: one kind, because one kind is what can be
-#: written.  An asset taken out of a pack comes back as a CDP file, whether it
-#: came from a .cdp, a .cdp2 or a loose .chump, and a .chump is never written
-#: here
-_CDP_FILTER = "CDP files (*.cdp)"
+#: what the extraction dialog offers.  A .cdp and a .cdp2 are the same
+#: container - the game names the packs it downloads with the second ending -
+#: so both can be written, and the ending asked for is the one written.  A loose
+#: .chump is the one kind this program does not write, so it is not offered
+_CDP_FILTER = "CDP files (*.cdp);;CDP2 files (*.cdp2)"
+
+#: the endings that are taken off the name the extraction dialog was answered
+#: with and put back on by :func:`cdpexplorer.chump.write_asset`
+_WRITE_SUFFIXES = (".cdp", ".cdp2")
 
 
 class CdpWindow(QMainWindow):
@@ -661,14 +665,16 @@ class CdpWindow(QMainWindow):
         self._extract(self.table.assets)
 
     def _extract_to_file(self, asset: Asset) -> None:
-        """Ask for one .cdp file and write this one asset into it.
+        """Ask for one pack and write this one asset into it.
 
-        Only one kind of file is offered, because only one kind can be written:
-        what comes out of a pack is a CDP file whatever went into it, and a
-        loose .chump is not something this program writes.
+        Two endings are offered, because both are the same container: the asset
+        comes out as a ``.cdp`` or as a ``.cdp2`` under whichever name it was
+        given, which is how the game's own packs arrive.  A loose ``.chump`` is
+        the one kind that cannot be written, so a name ending that way is taken
+        as a name and written as a ``.cdp``.
 
         The name the dialog starts with is the one the settings ask for, less
-        the ".cdp" that :func:`cdpexplorer.chump.write_asset` puts back on; the
+        the ending that :func:`cdpexplorer.chump.write_asset` puts back on; the
         same is done to whatever the dialog was answered with, so an ending
         typed by hand or added by the dialog cannot turn into "x.cdp.cdp".
         Whatever is already at that name does not stop the write: a file asked
@@ -682,11 +688,12 @@ class CdpWindow(QMainWindow):
         )
         if not name:
             return
-        suffix = Path(name).suffix.lower()
-        base = name[: -len(suffix)] if suffix in _OPEN_SUFFIXES else name
+        typed = Path(name).suffix.lower()
+        base = name[: -len(typed)] if typed in _OPEN_SUFFIXES else name
+        suffix = typed if typed in _WRITE_SUFFIXES else ".cdp"
         try:
             packed = extract_assets(asset.source, [asset])
-            written = write_asset(packed[0][1], base, SavePolicy.RENAME)
+            written = write_asset(packed[0][1], base, SavePolicy.RENAME, suffix)
         except (ChumpError, OSError) as exc:
             self.status_message(f"Could not write {name}: {exc}")
             QMessageBox.warning(self, DISPLAY_NAME, f"Could not write the CDP file:\n{exc}")
