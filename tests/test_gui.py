@@ -67,7 +67,8 @@ from cdpexplorer.asset import (  # noqa: E402
     GRID_COLUMNS,
     Asset,
 )
-from cdpexplorer.chump import extract_assets, read_assets  # noqa: E402
+from cdpexplorer import unpack as unpacking_module  # noqa: E402
+from cdpexplorer.chump import asset_contents, extract_assets, read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui import authors as lookup_runs  # noqa: E402
 from cdpexplorer.gui import open as reader_module  # noqa: E402
@@ -256,6 +257,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Export Asset details...",
         "---",
         "Extract as individual CDPs...",
+        "Unpack all files to...",
         "---",
         "Exit",
     ]
@@ -274,6 +276,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Export Asset list...": "",
         "Export Asset details...": "Ctrl+E",
         "Extract as individual CDPs...": "Ctrl+X",
+        "Unpack all files to...": "Ctrl+U",
         "Exit": "Alt+F4",
     }
     assert menu_shortcuts(window, "Edit") == {
@@ -2002,10 +2005,398 @@ def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_
 
 
 # ---------------------------------------------------------------------------
+# unpacking: the files an asset carries, written out as files of their own
+# ---------------------------------------------------------------------------
+def wait_for_unpacking(win, qapp) -> None:
+    """Let the unpacking finish and its signals arrive."""
+    assert win.run_kind == "unpacking", "no unpacking was started"
+    win.worker.wait(20000)
+    qapp.processEvents()
+
+
+def files_under(where: Path) -> list[str]:
+    """Every file a run left under ``where``, as a path from that folder."""
+    return sorted(
+        str(path.relative_to(where)).replace("\\", "/")
+        for path in where.rglob("*")
+        if path.is_file()
+    )
+
+
+def child_named(item, name):
+    """The branch of the tree showing ``name``, wherever it sits among its brothers.
+
+    The tree lists an asset's files in the order the pack holds them, which is
+    nobody's alphabetical order; a test that wants one named file should not have
+    to count siblings to say which one it means.
+    """
+    for index in range(item.childCount()):
+        if item.child(index).text(0) == name:
+            return item.child(index)
+    raise AssertionError(f"nothing called {name!r} under {item.text(0)!r}")
+
+
+def test_unpacking_all_writes_one_folder_per_asset_with_its_files_inside(
+    five_st, picks, qapp, tmp_path
+):
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091",
+        "kuid 303030 10092",
+        "kuid 5699 223000",
+        "kuid 5699 3200131",
+        "kuid 5699 320014",
+    ]
+    assert "kuid 303030 10091/1.jpg" in files_under(tmp_path)
+    assert "55 files saved" in five_st.lbl_status.text()
+    assert five_st.progress.isHidden()
+
+
+def test_the_hierarchy_an_asset_holds_comes_out_as_the_same_hierarchy(
+    two_packs, picks, qapp, tmp_path
+):
+    """A folder inside an asset is a folder where it lands, not a name with a slash.
+
+    The packs hold two kinds of pack and six assets between them; what comes out
+    is the tree the tree on the left shows, folder per asset and folder inside it.
+    """
+    picks.choose = [str(tmp_path)]
+    two_packs.unpack_all()
+    wait_for_unpacking(two_packs, qapp)
+
+    written = files_under(tmp_path)
+    assert "kuid 393457 13/lxd2_shadow/black.tga" in written
+    assert "kuid 393457 13/hamulec.tga" in written
+    assert "kuid 5699 3200131/b/block2.bmp" in written
+    assert len(written) == 67
+
+
+def test_the_progress_bar_of_an_unpacking_counts_files_not_assets(
+    five_st, picks, qapp, tmp_path
+):
+    """Fifty-five files in five assets, and the bar knows about the fifty-five."""
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+    assert five_st.progress.maximum() == 55
+    wait_for_unpacking(five_st, qapp)
+
+    assert five_st.progress.value() == 55
+    assert five_st.lbl_status.text().startswith("55 files saved")
+
+
+def test_the_naming_the_settings_ask_for_names_the_asset_folders(
+    five_st, picks, qapp, tmp_path
+):
+    """The same pattern that names an extracted asset names its folder here."""
+    five_st.settings.file_name_pattern = "$username"
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    assert "Al_trava_1/1.jpg" in files_under(tmp_path)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "0wires 0 pylons cat bridge1",
+        "0wires 0 pylons cat bridge2",
+        "1w ancor",
+        "Al_trava_1",
+        "Al_trava_2",
+    ]
+
+
+def test_only_the_selected_rows_are_unpacked(five_st, picks, qapp, tmp_path):
+    five_st.table.clearSelection()
+    choose_rows(five_st, 0, 2)
+    picks.choose = [str(tmp_path)]
+    five_st._unpack_these()
+    wait_for_unpacking(five_st, qapp)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "kuid 303030 10091",
+        "kuid 303030 10092",
+    ]
+
+
+def test_an_Asset_menu_unpacking_works_on_the_rows_selected(five_st, picks, qapp, tmp_path):
+    """The menu bar asks about the listing the way a right click does."""
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 1)
+    picks.choose = [str(tmp_path)]
+
+    asset_item(five_st, "Unpack files to...").trigger()
+    wait_for_unpacking(five_st, qapp)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 5699 3200131"]
+
+
+def test_the_File_menu_item_is_the_shortcut_answer(five_st, picks, qapp, tmp_path):
+    """Ctrl+U, spelled out: the whole listing, whatever the listing has selected."""
+    on_screen(five_st, qapp)
+    choose_rows(five_st, 0)
+    picks.choose = [str(tmp_path)]
+
+    menu_item(five_st, "File", "Unpack all files to...").trigger()
+    wait_for_unpacking(five_st, qapp)
+
+    assert len(list(tmp_path.iterdir())) == 5
+
+
+def test_an_unpacking_of_an_empty_listing_says_there_is_nothing(five_st, picks, tmp_path):
+    five_st.close_all()
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+
+    assert not five_st.run_kind
+    assert "nothing to unpack" in five_st.lbl_status.text()
+
+
+def test_a_cancelled_folder_dialog_starts_no_unpacking(five_st, picks, tmp_path):
+    picks.choose = [""]
+    five_st.unpack_all()
+
+    assert not five_st.run_kind
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_file_of_an_asset_unpacked_by_name_goes_where_it_is_named(
+    two_packs, picks, monkeypatch, qapp, tmp_path
+):
+    """One texture asked for by itself: a name, not a folder of folders."""
+    on_screen(two_packs, qapp)
+    texture = child_named(
+        child_named(branch(two_packs, "wozek lxd2.cdp").child(0), "lxd2_shadow"),
+        "black.texture.txt",
+    )
+    target = tmp_path / "the shadow description.txt"
+    picks.choose = [str(target)]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    press(items, "Unpack files to...")
+
+    assert target.read_bytes() == b"Primary=black.tga\r\nTile=st\r\n"
+    assert [path.name for path in tmp_path.iterdir()] == ["the shadow description.txt"]
+    assert "Wrote" in two_packs.lbl_status.text()
+
+
+def test_the_name_one_file_is_offered_starts_at_the_file_that_was_clicked(
+    two_packs, picks, monkeypatch, qapp, tmp_path
+):
+    """The dialog opens where the pack is, with the clicked name in front."""
+    on_screen(two_packs, qapp)
+    texture = child_named(
+        child_named(branch(two_packs, "wozek lxd2.cdp").child(0), "lxd2_shadow"),
+        "black.texture.txt",
+    )
+    picks.choose = [str(tmp_path / "kept.txt")]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    press(items, "Unpack files to...")
+
+    kind, title, start, kinds = picks.asked[0]
+    assert (kind, title) == ("save", "Unpack file")
+    assert Path(start).name == "black.texture.txt"
+    assert Path(start).parent == SAMPLES
+    assert kinds == "All files (*)"
+
+
+def test_a_name_typed_over_an_existing_file_is_asked_about_and_can_be_kept(
+    two_packs, picks, monkeypatch, qapp, tmp_path, overwrite
+):
+    """The name was typed rather than chosen, so "No" keeps it and writes nothing."""
+    on_screen(two_packs, qapp)
+    texture = child_named(
+        child_named(branch(two_packs, "wozek lxd2.cdp").child(0), "lxd2_shadow"),
+        "black.texture.txt",
+    )
+    taken = tmp_path / "kept.txt"
+    taken.write_bytes(b"mine")
+    overwrite.press = [BUTTONS.No]
+    picks.choose = [str(taken)]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    press(items, "Unpack files to...")
+
+    assert taken.read_bytes() == b"mine"
+    assert "Left" in two_packs.lbl_status.text()
+
+
+def test_a_folder_of_an_asset_unpacks_only_the_files_it_holds(
+    two_packs, picks, monkeypatch, qapp, tmp_path
+):
+    on_screen(two_packs, qapp)
+    folder = child_named(branch(two_packs, "wozek lxd2.cdp").child(0), "lxd2_shadow")
+    picks.choose = [str(tmp_path)]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, folder), monkeypatch)
+    press(items, "Unpack files to...")
+    wait_for_unpacking(two_packs, qapp)
+
+    assert files_under(tmp_path) == [
+        "kuid 393457 13/lxd2_shadow/black.texture.txt",
+        "kuid 393457 13/lxd2_shadow/black.tga",
+        "kuid 393457 13/lxd2_shadow/lxd2_shadow.im",
+    ]
+
+
+def test_an_asset_branch_unpacks_every_file_it_carries(two_packs, picks, monkeypatch, qapp, tmp_path):
+    on_screen(two_packs, qapp)
+    asset = branch(two_packs, "wozek lxd2.cdp").child(0)
+    assert asset.text(0) == "<kuid:393457:13>"
+    picks.choose = [str(tmp_path)]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, asset), monkeypatch)
+    press(items, "Unpack files to...")
+    wait_for_unpacking(two_packs, qapp)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 393457 13"]
+    assert len(files_under(tmp_path)) == 12
+
+
+def test_a_pack_branch_unpacks_every_file_of_every_asset_it_holds(
+    two_packs, picks, monkeypatch, qapp, tmp_path
+):
+    """A pack of one asset is still asked about as a pack: a folder, and its own folder."""
+    on_screen(two_packs, qapp)
+    pack = branch(two_packs, "wozek lxd2.cdp")
+    picks.choose = [str(tmp_path)]
+
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, pack), monkeypatch)
+    press(items, "Unpack files to...")
+    wait_for_unpacking(two_packs, qapp)
+
+    assert len(files_under(tmp_path)) == 12
+    assert [path.name for path in tmp_path.iterdir()] == ["kuid 393457 13"]
+
+
+# ---------------------------------------------------------------------------
+# an unpacking into a folder that already holds some of them
+# ---------------------------------------------------------------------------
+def test_an_unpacking_asks_about_a_file_that_is_already_there(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    taken = tmp_path / "kuid 303030 10091" / "1.jpg"
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"old bytes")
+    overwrite.press = [BUTTONS.Yes]
+    picks.choose = [str(tmp_path)]
+
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    assert len(overwrite.asked) == 1
+    assert overwrite.asked[0][0] == "Already exists"
+    assert overwrite.asked[0][1] == "kuid 303030 10091\\1.jpg already exists.\nOverwrite it?"
+    assert len(taken.read_bytes()) == 37694
+
+
+def test_answering_no_to_an_unpacking_keeps_the_file_that_is_there(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    taken = tmp_path / "kuid 303030 10091" / "1.jpg"
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"old bytes")
+    overwrite.press = [BUTTONS.No]
+    picks.choose = [str(tmp_path)]
+
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    assert taken.read_bytes() == b"old bytes"
+    assert five_st.lbl_status.text().startswith("54 files saved, 1 skipped")
+
+
+def test_two_files_of_the_same_name_in_two_folders_are_asked_apart(
+    five_st, picks, qapp, tmp_path, overwrite
+):
+    """One asset holds ``block2.bmp`` twice, in a folder and outside it.
+
+    Two boxes that both said "block2.bmp" would be two questions nobody could
+    tell apart, so each says where in the chosen folder the file is standing.
+    """
+    loose = tmp_path / "kuid 5699 3200131" / "block2.bmp"
+    nested = tmp_path / "kuid 5699 3200131" / "b" / "block2.bmp"
+    for path in (loose, nested):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"old bytes")
+    overwrite.press = [BUTTONS.Yes, BUTTONS.No]
+    picks.choose = [str(tmp_path)]
+
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    asked = sorted(text for _, text, _ in overwrite.asked)
+    assert asked == sorted(
+        [
+            "kuid 5699 3200131\\block2.bmp already exists.\nOverwrite it?",
+            "kuid 5699 3200131\\b\\block2.bmp already exists.\nOverwrite it?",
+        ]
+    )
+    replaced = [path for path in (loose, nested) if path.read_bytes() != b"old bytes"]
+    assert len(replaced) == 1, "the one answered Yes, the other left as it was"
+
+
+def test_yes_to_all_settles_every_file_of_an_unpacking(five_st, picks, qapp, tmp_path, overwrite):
+    standing = [
+        tmp_path / "kuid 303030 10091" / "1.im",
+        tmp_path / "kuid 303030 10092" / "2.im",
+    ]
+    for path in standing:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"old bytes")
+    overwrite.press = [BUTTONS.YesAll]
+    picks.choose = [str(tmp_path)]
+
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    assert len(overwrite.asked) == 1, "Yes to All settles the second file as well"
+    assert five_st.lbl_status.text().startswith("55 files saved")
+
+
+def test_cancel_at_an_unpacking_question_stops_the_whole_run(five_st, picks, tmp_path, overwrite):
+    """Nothing is written, not even the files whose names were free."""
+    taken = tmp_path / "kuid 303030 10091" / "1.jpg"
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"old bytes")
+    overwrite.press = [BUTTONS.Cancel]
+    picks.choose = [str(tmp_path)]
+
+    five_st.unpack_all()
+
+    assert not five_st.run_kind
+    assert files_under(tmp_path) == ["kuid 303030 10091/1.jpg"]
+    assert taken.read_bytes() == b"old bytes"
+    assert five_st.lbl_status.text() == "The unpacking stopped."
+
+
+def test_an_unpacking_of_a_pack_that_has_gone_away_is_reported(
+    window, picks, qapp, tmp_path, said
+):
+    """A pack listed a moment ago can be deleted before its files are taken out."""
+    copy = tmp_path / "copy.cdp"
+    copy.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
+    window.open_paths([str(copy)])
+    wait_for_open(window)
+    copy.unlink()
+
+    out = tmp_path / "out"
+    picks.choose = [str(out)]
+    window.unpack_all()
+    wait_for_unpacking(window, qapp)
+
+    assert "5 failed" in window.lbl_status.text()
+    assert said and said[-1][0] == "warning"
+    assert "copy.cdp" in said[-1][2]
+    assert not out.exists() or not files_under(out)
+
+
+# ---------------------------------------------------------------------------
 # the bar in the status line, and stopping a run
 # ---------------------------------------------------------------------------
 class _Slow:
-    """A reader and a packer that wait for the test before going on.
+    """A reader, a packer and an unpacker that wait for the test before going on.
 
     A run that is through in a millisecond cannot be stopped, and a bar that is
     gone before it can be looked at cannot be read.  These hold a run at a file,
@@ -2049,13 +2440,20 @@ class _Slow:
         self._allow.acquire()
         return extract_assets(source, assets)
 
+    def slow_contents(self, source, assets):
+        """One pack's files, taken out only when the test says so."""
+        self.reached.append(str(source))
+        self._allow.acquire()
+        return asset_contents(source, assets)
+
 
 @pytest.fixture
 def slow(monkeypatch):
-    """Both runs held at each file: the reading of a pack, and the packing."""
+    """All three runs held at each file: reading a pack, packing one, unpacking one."""
     gates = _Slow()
     monkeypatch.setattr(reader_module, "read_assets", gates.slow_read)
     monkeypatch.setattr(extraction_module, "extract_assets", gates.slow_pack)
+    monkeypatch.setattr(unpacking_module, "asset_contents", gates.slow_contents)
     yield gates
     gates.let_go()  # a run still held at a file would outlive its window
 
@@ -2156,6 +2554,41 @@ def test_cancel_stops_an_extraction_before_the_rest_are_written(
     assert five_st.run_kind == ""
 
 
+def test_cancel_stops_an_unpacking_before_the_rest_are_written(
+    five_st, slow, picks, qapp, tmp_path
+):
+    """The unpacking answers to the same button, on the same terms."""
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+    slow.wait_until_reached(qapp)
+
+    five_st.btn_cancel.click()
+    slow.let_go()
+    wait_for_unpacking(five_st, qapp)
+
+    assert list(tmp_path.iterdir()) == [], "the stop was heard before a file was written"
+    assert five_st.lbl_status.text().startswith("Stopped:")
+    assert "0 files saved" in five_st.lbl_status.text()
+    assert five_st.progress.isHidden() and five_st.btn_cancel.isHidden()
+    assert five_st.run_kind == ""
+
+
+def test_an_unpacking_is_turned_away_while_a_run_is_going(five_st, slow, picks, qapp, tmp_path):
+    """The unpacking is the third job the one bar and one button can stand for."""
+    five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    slow.wait_until_reached(qapp)
+
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+
+    assert five_st.run_kind == "reading", "the unpacking did not start"
+    assert "Reading the files is still going" in five_st.lbl_status.text()
+    assert list(tmp_path.iterdir()) == []
+
+    slow.let_go()
+    wait_for_open(five_st)
+
+
 def test_a_second_run_is_turned_away_while_one_is_going(five_st, slow, picks, qapp, tmp_path):
     """One bar, one Cancel button: they can only stand for one run at a time."""
     five_st.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
@@ -2238,7 +2671,7 @@ class ContextMenu(dict):
     answered and gone.
     """
 
-    def __init__(self, window, menu: QMenu, assets, as_group: bool):
+    def __init__(self, window, menu: QMenu, assets, as_group: bool, unpack=None):
         super().__init__(
             (action.text().replace("&", ""), action)
             for action in menu.actions()
@@ -2249,6 +2682,9 @@ class ContextMenu(dict):
         #: whether the click asked about them as a pack, which is what a file
         #: branch says whatever the pack holds, and an extraction answers to
         self.as_group = as_group
+        #: and what an unpacking would take out of them, when the click stood on
+        #: one file or folder of one asset rather than on an asset itself
+        self.unpack = unpack
         #: every item in the order the menu shows it, separators included, for a
         #: test that cares where an item sits and not only what it is called
         self.order = list(menu.actions())
@@ -2267,7 +2703,9 @@ def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
     def answer(menu, _at):
         # the click's own answer is only there while its menu is open, so it
         # is taken here, inside the menu's own lifetime
-        shown.append((menu, window._clicked_assets, window._clicked_as_group))
+        shown.append(
+            (menu, window._clicked_assets, window._clicked_as_group, window._clicked_unpack)
+        )
 
     monkeypatch.setattr(QMenu, "exec", answer)
     if widget is window.file_tree:
@@ -2275,8 +2713,8 @@ def menu_of(window, widget, point, monkeypatch) -> ContextMenu:
     else:
         window._table_menu(point)
     assert len(shown) == 1, "the click was expected to bring up one menu"
-    menu, assets, as_group = shown[0]
-    return ContextMenu(window, menu, assets, as_group)
+    menu, assets, as_group, unpack = shown[0]
+    return ContextMenu(window, menu, assets, as_group, unpack)
 
 
 def no_menu_at(window, widget, point, monkeypatch) -> None:
@@ -2295,15 +2733,18 @@ def press(items: ContextMenu, label: str) -> None:
 
     The item's command works on what the click asked about only while the menu
     is on screen, which is what putting the answer back for the length of the
-    press says: both the assets and whether the click stood for a pack.
+    press says: both the assets and whether the click stood for a pack, and which
+    part of which asset an unpacking would take.
     """
     items.window._clicked_assets = items.assets
     items.window._clicked_as_group = items.as_group
+    items.window._clicked_unpack = items.unpack
     try:
         items[label].trigger()
     finally:
         items.window._clicked_assets = None
         items.window._clicked_as_group = False
+        items.window._clicked_unpack = None
 
 
 def window_menu(window, title: str) -> QMenu:
@@ -2359,7 +2800,13 @@ def labels(actions) -> list[str]:
     return [action.text().replace("&", "") for action in actions]
 
 
-ONE = ["Copy KUID", "Copy Asset", "Copy Asset details", "Extract as individual CDP..."]
+ONE = [
+    "Copy KUID",
+    "Copy Asset",
+    "Copy Asset details",
+    "Extract as individual CDP...",
+    "Unpack files to...",
+]
 MANY = [
     "Copy KUID list",
     "Copy Asset list",
@@ -2368,7 +2815,11 @@ MANY = [
     "Export Asset list...",
     "Export Asset details...",
     "Extract as individual CDPs...",
+    "Unpack files to...",
 ]
+#: a folder or a file inside an asset is part of an asset rather than an asset of
+#: its own, so its menu holds the one thing there is to ask of it
+WITHIN = ["Unpack files to..."]
 
 
 def test_one_row_offers_that_asset_s_items(five_st, monkeypatch, qapp):
@@ -2628,30 +3079,50 @@ def test_an_asset_branch_offers_that_asset_s_items(two_packs, monkeypatch, qapp)
     assert qapp.clipboard().text() == "<kuid:393457:13>"
 
 
-def test_a_folder_inside_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
+def test_a_folder_inside_an_asset_offers_the_unpacking_only(two_packs, monkeypatch, qapp):
+    """A folder is part of an asset, so there is one thing to ask of it."""
     on_screen(two_packs, qapp)
     shadow = branch(two_packs, "wozek lxd2.cdp").child(0).child(0)
     assert shadow.text(0) == "lxd2_shadow"
-    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
+
+    assert list(items) == WITHIN
+    assert items.unpack is not None and not items.unpack.one_file
 
 
-def test_one_file_of_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
-    """A texture is part of an asset, never an asset of its own."""
+def test_one_file_of_an_asset_offers_the_unpacking_only(two_packs, monkeypatch, qapp):
+    """A texture is part of an asset, never an asset of its own.
+
+    It is still a file, and a file is the one thing that is asked about by name
+    rather than by folder, which is what the click's own answer says.
+    """
     on_screen(two_packs, qapp)
     texture = branch(two_packs, "wozek lxd2.cdp").child(0).child(0).child(1)
     assert texture.text(0) == "black.texture.txt"
-    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+
+    assert list(items) == WITHIN
+    assert items.unpack.one_file
 
 
-def test_a_click_on_an_asset_file_leaves_the_selection_where_it_was(
+def test_a_click_on_an_asset_s_file_names_that_asset_but_moves_no_row(
     two_packs, monkeypatch, qapp
 ):
-    """Nothing was asked, so nothing on screen moves either."""
+    """The click is about the asset it hangs under, and nothing else moves.
+
+    The branch is picked out, because that is where the cursor is; the rows the
+    listing has selected are left exactly where they were, because a file inside
+    an asset is not a row of its own.
+    """
     on_screen(two_packs, qapp)
     two_packs.file_tree.setCurrentItem(branch(two_packs, "5kuids.cdp"))
+    choose_rows(two_packs, 0)
     texture = branch(two_packs, "wozek lxd2.cdp").child(0).child(0).child(1)
-    no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    assert two_packs.file_tree.currentItem().text(0) == "5kuids.cdp"
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
+
+    assert two_packs.file_tree.currentItem().text(0) == "black.texture.txt"
+    assert [asset.kuid_text for asset in items.assets] == ["<kuid:393457:13>"]
+    assert [index.row() for index in two_packs.table.selectionModel().selectedRows()] == [0]
 
 
 def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
@@ -2839,6 +3310,7 @@ def test_the_shortcuts_are_written_on_the_items_that_take_them(five_st, qapp):
         "Copy Asset": "Ctrl+I",
         "Copy Asset details": "",
         "Extract as individual CDP...": "",
+        "Unpack files to...": "",
     }
 
 
@@ -2859,22 +3331,26 @@ def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
         "Export Asset list...": "",
         "Export Asset details...": "",
         "Extract as individual CDPs...": "",
+        "Unpack files to...": "",
     }
 
 
-def test_extracting_from_the_listing_has_no_shortcut_of_its_own(five_st, qapp):
-    """Ctrl+X was written here twice; it is the File menu's key now.
+def test_extracting_and_unpacking_have_no_shortcut_of_their_own(five_st, qapp):
+    """Ctrl+X and Ctrl+U were written here twice; they are the File menu's keys now.
 
     Two items answering to one key, one of them always on show, is one key that
-    cannot be trusted, so the Assets menu's extract items say nothing.
+    cannot be trusted, so the Assets menu's extract and unpack items say nothing.
     """
     on_screen(five_st, qapp)
     five_st.table.setCurrentCell(0, 0)
     assert menu_item(five_st, asset_menu_title(five_st), "Extract as individual CDP...").shortcut().isEmpty()
+    assert menu_item(five_st, asset_menu_title(five_st), "Unpack files to...").shortcut().isEmpty()
 
     choose_rows(five_st, 0, 1)
     assert menu_item(five_st, asset_menu_title(five_st), "Extract as individual CDPs...").shortcut().isEmpty()
+    assert menu_item(five_st, asset_menu_title(five_st), "Unpack files to...").shortcut().isEmpty()
     assert menu_shortcuts(five_st, "File")["Extract as individual CDPs..."] == "Ctrl+X"
+    assert menu_shortcuts(five_st, "File")["Unpack all files to..."] == "Ctrl+U"
 
 
 def test_the_assets_menu_names_itself_for_what_is_selected(five_st, qapp):

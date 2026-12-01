@@ -23,6 +23,12 @@ cheap to open.
 Each asset remembers where it lives in the file so it can be written back out
 without the file being read again.
 
+:func:`asset_contents` is the one call that does want those bytes: it walks one
+asset's ``files`` container and hands back every file and folder inside it,
+together with what the asset's ``compression`` tag says about them - LZSS blobs
+in a pack, the files themselves in an archive written without compression.
+Taking a blob apart is :mod:`cdpexplorer.lzss`'s work, not this module's.
+
 :func:`extract_asset` writes one asset back out as its own CDP file: the same
 header, the asset wrapped in an ``assets`` container, and the closing tags a
 pack needs (``contents-table``, an empty ``kuid-table`` and
@@ -46,7 +52,7 @@ is, and the other way round.
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
@@ -56,13 +62,16 @@ from .kuid import KUID_BYTES, Kuid
 __all__ = [
     "CHUMP_MAGIC",
     "CMPA_MAGIC",
+    "AssetContents",
     "ChumpError",
     "SavePolicy",
+    "asset_contents",
     "extract_asset",
     "extract_assets",
     "pack_asset",
     "read_assets",
     "read_assets_from",
+    "read_asset_contents",
     "read_asset_tags",
     "target_path",
     "write_asset",
@@ -398,6 +407,78 @@ def _read_file_names(reader: _Reader, end: int, prefix: str, names: list[str]) -
         reader.seek(tag.end)
 
 
+@dataclass
+class AssetContents:
+    """What one asset's ``files`` container holds.
+
+    This is what :meth:`cdpexplorer.asset.Asset.contents` names, with the bytes
+    those names stand for: the files themselves and the folders that hold them,
+    in the order the pack lists them, which is the order somebody unpacking an
+    asset expects to find them in.
+    """
+
+    asset: Asset
+    #: every file, as ``(path inside the asset, bytes)``.  The bytes are as the
+    #: pack stores them: a compressed asset holds one LZSS blob per file, and
+    #: :func:`cdpexplorer.lzss.decode_blob` takes the file out of the blob.
+    files: list[tuple[str, bytes]] = field(default_factory=list)
+    #: every folder inside the asset, "lxd2_shadow" or "sound/cabin", parents
+    #: before what is under them, so they can be made in the order they are listed
+    folders: list[str] = field(default_factory=list)
+    #: whether the asset's ``compression`` tag says "LZSS".  A CMPA record may
+    #: say nothing instead, and then its file tags hold the files as they stand.
+    compressed: bool = False
+
+
+def read_asset_contents(
+    data: bytes, source: Path, begin: int, end: int, asset: Asset
+) -> AssetContents:
+    """The files an asset carries, read from the tags held between ``begin`` and ``end``.
+
+    Those are the same tags :func:`read_asset_tags` reads - an asset's own - and
+    they are read the same way here: only ``compression`` and ``files`` are of
+    any use for this, and every other tag is stepped over by length.  The file
+    bytes are kept as the pack stores them.
+    """
+    reader = _Reader(data, source)
+    reader.seek(begin)
+    contents = AssetContents(asset)
+    files_at = 0
+    files_end = 0
+
+    while reader.position < end:
+        tag = _read_tag(reader)
+        if tag.name == "compression" and tag.tag_type == STRING:
+            value = reader.read(tag.end - reader.position, "the compression")
+            contents.compressed = value.strip(b"\x00").upper() == b"LZSS"
+        elif tag.name == "files" and tag.tag_type == CONTAINER:
+            files_at, files_end = reader.position, tag.end
+        reader.seek(tag.end)
+
+    if files_at:
+        walker = _Reader(data, source)
+        walker.seek(files_at)
+        _read_file_blobs(walker, files_end, "", contents)
+    return contents
+
+
+def _read_file_blobs(reader: _Reader, end: int, prefix: str, contents: AssetContents) -> None:
+    """Every file inside one ``files`` container, bytes included, folders and all.
+
+    :func:`_read_file_names` with the value kept: the same walk, so the names a
+    listing shows and the bytes an unpacking writes can never disagree.
+    """
+    while reader.position < end:
+        tag = _read_tag(reader)
+        if tag.tag_type == CONTAINER:
+            contents.folders.append(prefix + tag.name)
+            _read_file_blobs(reader, tag.end, prefix + tag.name + "/", contents)
+        else:
+            value = reader.read(tag.end - reader.position, "a file")
+            contents.files.append((prefix + tag.name, value))
+        reader.seek(tag.end)
+
+
 def _apply_text_tag(name: str, text: str, asset: Asset) -> None:
     """Put one of the string tags a listing shows where it belongs."""
     if name == "username":
@@ -486,6 +567,54 @@ def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> lis
         span = _asset_span(data, source, asset)
         packed.append((asset, _pack_with_header(header, span, asset.kuid)))
     return packed
+
+
+def asset_contents(source: str | Path, assets: list[Asset] | None = None) -> list[AssetContents]:
+    """The files of one or more assets of a CDP file or a CMPA archive.
+
+    Where :func:`extract_assets` hands over an asset as a pack of its own, this
+    hands over what is inside it: every file and folder its ``files`` container
+    holds, as the pack stores them.  The file is read once for all of them, for
+    the same reason - a run over a hundred assets of one pack reads that pack
+    once, not a hundred times.
+
+    Pass ``assets`` from an earlier :func:`read_assets` to pick which ones; by
+    default it is every asset in the file.
+
+    :raises ChumpError: when the file cannot be read or an asset does not
+        belong to it.
+    """
+    source = Path(source)
+    data = _read_file(source)
+    if _is_cmpa(data):
+        return _cmpa().asset_contents_from(data, source, assets)
+    if assets is None:
+        assets = read_assets_from(data, source)
+
+    contents: list[AssetContents] = []
+    for asset in assets:
+        if asset.source != source:
+            raise ChumpError(f"{asset.source} is not {source}")
+        begin, end = _asset_tag_span(data, source, asset)
+        contents.append(read_asset_contents(data, source, begin, end, asset))
+    return contents
+
+
+def _asset_tag_span(data: bytes, source: Path, asset: Asset) -> tuple[int, int]:
+    """Where an asset's own tags begin and end, past its container's header.
+
+    A pack keeps each asset in a container named after its kuid, so the tags are
+    what follows that container's header; :func:`_asset_span` copies the whole
+    thing, header included, when an asset is written out as a pack again.
+    """
+    reader = _Reader(data, source)
+    reader.seek(asset.tag_offset)
+    tag = _read_tag(reader)
+    if tag.tag_type != CONTAINER:
+        raise ChumpError(
+            f"{source}: {asset.kuid_text} at byte {tag.offset} is not a container"
+        )
+    return reader.position, tag.end
 
 
 def _pack(source: Path, data: bytes, asset: Asset, wanted: Kuid) -> bytes:

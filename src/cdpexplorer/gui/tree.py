@@ -42,7 +42,15 @@ from PyQt6.QtWidgets import (
 
 from ..asset import Asset
 
-__all__ = ["ASSET_KUID_ROLE", "FILE_SOURCE_ROLE", "FileTree", "TreeFilterBar", "ROOT_LABEL"]
+__all__ = [
+    "ASSET_FOLDER_ROLE",
+    "ASSET_FILE_ROLE",
+    "ASSET_KUID_ROLE",
+    "FILE_SOURCE_ROLE",
+    "FileTree",
+    "TreeFilterBar",
+    "ROOT_LABEL",
+]
 
 #: the tree's fixed root: everything opened hangs under it
 ROOT_LABEL = "All opened files"
@@ -55,6 +63,14 @@ ASSET_KUID_ROLE = Qt.ItemDataRole.UserRole
 #: pick in the tree tells the listing which pack to show, and how a right
 #: click on the branch knows which rows are its own
 FILE_SOURCE_ROLE = Qt.ItemDataRole.UserRole + 1
+
+#: what a branch under an asset remembers about itself: the path of the file or
+#: the folder inside the asset, spelled the way the pack lists it.  The window
+#: unpacking one of an asset's files needs both: the path, to know what to write,
+#: and which of the two it is, because one file is asked about by name where a
+#: folder is asked about by folder.
+ASSET_FILE_ROLE = Qt.ItemDataRole.UserRole + 2
+ASSET_FOLDER_ROLE = Qt.ItemDataRole.UserRole + 3
 
 
 class FileTree(QTreeWidget):
@@ -246,7 +262,13 @@ class FileTree(QTreeWidget):
 
     # ------------------------------------------------------------------
     def _add_asset(self, file_item: QTreeWidgetItem, asset: Asset) -> None:
-        """The asset's kuid, and under it every file and folder it holds."""
+        """The asset's kuid, and under it every file and folder it holds.
+
+        Each branch under the kuid carries its own path inside the asset, so a
+        right click down there can say both which asset it belongs to and which
+        of that asset's files or folders was clicked on: see
+        :data:`ASSET_FILE_ROLE` and :data:`ASSET_FOLDER_ROLE`.
+        """
         kuid_item = QTreeWidgetItem(file_item, [asset.kuid_text])
         kuid_item.setData(0, ASSET_KUID_ROLE, asset.kuid_text)
         folders: dict[str, QTreeWidgetItem] = {}
@@ -259,9 +281,11 @@ class FileTree(QTreeWidget):
                 item = folders.get(prefix)
                 if item is None:
                     item = QTreeWidgetItem(parent, [folder])
+                    item.setData(0, ASSET_FOLDER_ROLE, prefix[:-1])
                     folders[prefix] = item
                 parent = item
-            QTreeWidgetItem(parent, [parts[-1]])
+            leaf = QTreeWidgetItem(parent, [parts[-1]])
+            leaf.setData(0, ASSET_FILE_ROLE, path)
 
     def reveal_asset(self, asset: Asset) -> bool:
         """Open the tree down to one asset, with everything under it in sight.

@@ -16,17 +16,21 @@ a folder of packs, and writing a run of them back out.  Both are done on a threa
 of their own (:mod:`.open` and :mod:`.extract`), both fill the bar in the status
 line as they go, and both are stopped by the Cancel button beside it - after the
 file in hand, never in the middle of one.  What a stopped run has already done
-stays done: files read stay on the listing, files written stay on disk.
+stays done: files read stay on the listing, files written stay on disk.  Writing
+out the files inside the assets - unpacking rather than extracting - is the same
+kind of run again (:mod:`.unpack`), and shares the bar, the button and the
+questions about the files already in the way.
 
 The Asset menu and a right click are the same menu: the same items in the same
 words, one asset's items when one asset is picked out, the listing's when a run
-of them are, and an extraction either way.
+of them are, and an extraction or an unpacking either way.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 from PyQt6.QtCore import QModelIndex, QPoint, Qt
 from PyQt6.QtGui import QAction, QKeySequence
@@ -42,6 +46,7 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QVBoxLayout,
     QWidget,
+    QTreeWidgetItem,
 )
 
 from .. import export
@@ -55,7 +60,9 @@ from ..chump import (
     write_asset,
 )
 from ..filenames import NameStyle, export_name
+from ..lzss import LzssError
 from ..settings import Settings
+from ..unpack import UnpackRequest, planned_files, unpack_file
 from .about import ABOUT_TITLE, about_html
 from .authors import AuthorWorker
 from .extract import ExtractWorker
@@ -64,7 +71,15 @@ from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .table import AssetTable
-from .tree import ASSET_KUID_ROLE, FILE_SOURCE_ROLE, FileTree, TreeFilterBar
+from .tree import (
+    ASSET_FILE_ROLE,
+    ASSET_FOLDER_ROLE,
+    ASSET_KUID_ROLE,
+    FILE_SOURCE_ROLE,
+    FileTree,
+    TreeFilterBar,
+)
+from .unpack import UnpackWorker
 
 __all__ = ["CdpWindow"]
 
@@ -103,6 +118,22 @@ _CDP_FILTER = "CDP files (*.cdp);;CDP2 files (*.cdp2)"
 _WRITE_SUFFIXES = (".cdp", ".cdp2")
 
 
+class _Unpack(NamedTuple):
+    """What one unpacking was asked for, and what the click that asked stood for.
+
+    A click on the root, on a pack or on an asset's kuid wants everything those
+    assets carry, and is answered by a folder to write into.  A click on one of
+    the files or folders listed under an asset wants that part alone - and one
+    file of them, the one case, is answered by a file name rather than a folder,
+    because a person who picked ``black.tga`` wants that file, not a structure.
+    """
+
+    #: the assets to take files out of, and how much of each
+    requests: list[UnpackRequest]
+    #: whether the click stood on a single file of one asset
+    one_file: bool = False
+
+
 class CdpWindow(QMainWindow):
     """The main window: a listing of assets from one or more CDP files."""
 
@@ -132,6 +163,9 @@ class CdpWindow(QMainWindow):
         self._clicked_assets: list[Asset] | None = None
         #: and whether it was asked about as a pack rather than as one asset
         self._clicked_as_group = False
+        #: and what an unpacking would write, when the click stood down among one
+        #: asset's files or folders rather than on the asset itself
+        self._clicked_unpack: _Unpack | None = None
 
         self.table = AssetTable()
         # the filter box sits right above the listing, so what it holds is
@@ -182,8 +216,8 @@ class CdpWindow(QMainWindow):
         self.file_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.file_tree.customContextMenuRequested.connect(self._tree_menu)
 
-        #: the run the window is waiting on, reading or extracting
-        self.worker: ExtractWorker | OpenWorker | None = None
+        #: the run the window is waiting on: reading, extracting or unpacking
+        self.worker: ExtractWorker | UnpackWorker | OpenWorker | None = None
         #: which of the two that is, for the status line; None when nothing is
         self._run_kind: str | None = None
         #: why the files of the current reading run could not be read, as
@@ -226,6 +260,7 @@ class CdpWindow(QMainWindow):
         self._add(file_menu, "Export Asset &details...", "Ctrl+E", self.export_all_details)
         file_menu.addSeparator()
         self._add(file_menu, "Extract as &individual CDPs...", "Ctrl+X", self.extract_all)
+        self._add(file_menu, "&Unpack all files to...", "Ctrl+U", self.unpack_all)
         file_menu.addSeparator()
         self._add(file_menu, "E&xit", "Alt+F4", self.close)
 
@@ -268,14 +303,21 @@ class CdpWindow(QMainWindow):
         two items sharing a key never compete for the key: what is on screen is
         what the key does.
 
-        Extracting has no shortcut here: Ctrl+X belongs to the File menu's
-        "Extract as individual CDPs...", which is the same work asked about the
-        opened packs as a whole, and one key cannot mean two things at once.
+        Extracting and unpacking have no shortcut here: Ctrl+X and Ctrl+U belong
+        to the File menu's "Extract as individual CDPs..." and "Unpack all files
+        to...", which are the same two jobs asked about the opened packs as a
+        whole, and one key cannot mean two things at once.
 
         A ``None`` in a group is the line between its copies and the rest.  The
         item both halves have, "Copy Asset details", is written twice: a menu
         keeps one item in one place, and the two halves put it in different
         places.
+
+        The third group is the shortest, because there is less to ask of a file
+        inside an asset than of an asset: it is the menu of a click down among
+        the files and folders listed under a kuid, and it offers the unpacking
+        alone.  Everything else on the menu is about the asset, and the asset's
+        own branch is one click up the tree.
         """
         self._one_items = [
             self._asset_action("Copy &KUID", "Ctrl+C", self.copy_kuid),
@@ -283,6 +325,7 @@ class CdpWindow(QMainWindow):
             self._asset_action("Copy Asset &details", None, self._copy_rows),
             None,
             self._asset_action("E&xtract as individual CDP...", None, self._extract_these),
+            self._asset_action("&Unpack files to...", None, self._unpack_these),
         ]
         self._many_items = [
             self._asset_action("Copy &KUID list", "Ctrl+C", self._copy_kuid_list),
@@ -293,6 +336,10 @@ class CdpWindow(QMainWindow):
             self._asset_action("Export &Asset list...", None, self._export_names),
             self._asset_action("Export Asset details...", None, self._export_rows),
             self._asset_action("Extract as individual &CDPs...", None, self._extract_these),
+            self._asset_action("Unpack &files to...", None, self._unpack_these),
+        ]
+        self._content_items = [
+            self._asset_action("&Unpack files to...", None, self._unpack_these),
         ]
         self._one_shown = self._fill_asset_commands(menu, self._one_items)
         self._many_shown = self._fill_asset_commands(menu, self._many_items)
@@ -429,12 +476,14 @@ class CdpWindow(QMainWindow):
     _RUN_NAMES = {
         "reading": "Reading the files",
         "extracting": "Extracting",
+        "unpacking": "Unpacking",
         "looking up": "Looking up account names",
     }
 
     @property
     def run_kind(self) -> str:
-        """What the window is waiting on: ``"reading"``, ``"extracting"``, or empty.
+        """What the window is waiting on: ``"reading"``, ``"extracting"``,
+        ``"unpacking"``, or empty.
 
         The bar in the status line and the Cancel button beside it belong to that
         run, so this is what says whether they are there for a reason.
@@ -801,8 +850,11 @@ class CdpWindow(QMainWindow):
         """Right click on the tree: the menu of the branch under the cursor.
 
         Nothing is selected and nothing is shown when the branch stands for no
-        asset of its own, which is what a click on one of an asset's files or
-        folders amounts to.
+        asset at all - which is only the case for a tree with nothing open in it.
+        A folder or a file listed under an asset is part of an asset rather than
+        an asset of its own, so its menu is short: unpacking that file or folder
+        is the one thing there to ask, and the asset it belongs to is what the
+        rest of the commands would have worked on, one branch up.
         """
         item = self.file_tree.itemAt(where)
         assets = self._assets_under(item) if item is not None else []
@@ -817,6 +869,7 @@ class CdpWindow(QMainWindow):
             self.file_tree.viewport().mapToGlobal(where),
             self._branch_group(item),
             str(source) if source is not None else None,
+            self._unpack_scope(item),
         )
 
     def _branch_group(self, item) -> list:
@@ -826,11 +879,29 @@ class CdpWindow(QMainWindow):
         that is open, and are always asked about as a group: the exports and the
         extract-to-a-folder are what somebody wants from a file, whether it
         happens to hold one asset or a hundred.  A kuid branch is one asset and
-        gets that asset's items.
+        gets that asset's items.  What hangs under a kuid is one file or folder
+        of an asset, and gets the unpacking on its own.
         """
         if item is self.file_tree.topLevelItem(0) or item.data(0, FILE_SOURCE_ROLE) is not None:
             return self._many_items
+        if _within_asset(item)[0]:
+            return self._content_items
         return self._one_items
+
+    def _unpack_scope(self, item) -> _Unpack | None:
+        """What a click on one of an asset's files or folders asked to be unpacked.
+
+        Nothing for every other branch: the root, a pack and an asset's own kuid
+        are unpacked whole, and the answer for them is worked out from the
+        listing when the item is pressed, the same as the other asset commands.
+        """
+        within, is_folder = _within_asset(item)
+        if not within:
+            return None
+        assets = self._assets_under(item)
+        if not assets:
+            return None
+        return _Unpack([UnpackRequest(assets[0], within)], one_file=not is_folder)
 
     def _asked_about(self) -> list[Asset]:
         """What the listing is being asked about, by menu or by keyboard.
@@ -849,21 +920,22 @@ class CdpWindow(QMainWindow):
     def _assets_under(self, item) -> list[Asset]:
         """The listing rows a branch stands for, or nothing when it stands for none.
 
-        Three branches answer: the root is every opened file, a file branch is
-        that file's assets, and a kuid branch is that one asset.  What hangs
-        under a kuid - the folders and files the asset carries - is part of an
-        asset and never an asset of its own, so there is nothing to copy or
-        write about one of them alone, and an empty answer says "no menu here".
+        Four branches answer: the root is every opened file, a file branch is
+        that file's assets, a kuid branch is that one asset, and a folder or a
+        file under a kuid is the asset it hangs under - part of an asset rather
+        than an asset of its own, which is why that branch brings up the short
+        menu rather than the asset's own.  A branch with no asset at or above it
+        has no rows to answer with, which is what an empty answer says.
         """
         if item is self.file_tree.topLevelItem(0):
             return self.table.assets
         source = item.data(0, FILE_SOURCE_ROLE)
         if source is not None:
             return self._assets_from_file(item)
-        kuid = item.data(0, ASSET_KUID_ROLE)
-        if kuid is None:
+        branch = _asset_branch_of(item)
+        if branch is None:
             return []
-        row = self.table.row_for_kuid(str(kuid))
+        row = self.table.row_for_kuid(str(branch.data(0, ASSET_KUID_ROLE)))
         asset = self.table.asset_at(row) if row >= 0 else None
         return [asset] if asset is not None else []
 
@@ -875,19 +947,24 @@ class CdpWindow(QMainWindow):
         return [asset for asset in self.table.assets if str(asset.source) == str(source)]
 
     def _show_menu(
-        self, assets: list[Asset], at: QPoint, group: list | None = None, remove_from: str | None = None
+        self,
+        assets: list[Asset],
+        at: QPoint,
+        group: list | None = None,
+        remove_from: str | None = None,
+        unpack: _Unpack | None = None,
     ) -> None:
         """Show the asset commands as a menu at ``at``.
 
-        The menu is filled from the same two lists the Asset menu is filled
-        from, so the words, the work and the printed shortcuts are the same in
-        both places.  What they work on is whatever was clicked on, until that
-        menu closes.
+        The menu is filled from the same lists the Asset menu is filled from, so
+        the words, the work and the printed shortcuts are the same in both places.
+        What they work on is whatever was clicked on, until that menu closes.
 
         Which of the two halves is on show follows the count - one row picked
         out, or a run of them - unless the branch that was clicked says for
         itself, which a file branch and the root do: a pack is asked about as a
-        pack, however many assets it happens to hold.
+        pack, however many assets it happens to hold.  A branch down among an
+        asset's files says so too, and brings the short group with it.
 
         The Asset menu keeps the other half hidden while the listing points at
         something else; a branch that stands for a run of assets still has to
@@ -896,7 +973,10 @@ class CdpWindow(QMainWindow):
 
         ``remove_from`` is the path of the pack a file branch stands for, and
         only that branch brings it: one more item below a line of its own, which
-        is not an asset command and so is not in the Asset menu.
+        is not an asset command and so is not in the Asset menu.  ``unpack`` is
+        what a click on one of an asset's files or folders asked to have taken
+        out, and only such a branch brings it: the unpacking item on the Asset
+        menu and on every other branch works out its answer from the listing.
         """
         if not assets:
             return
@@ -907,6 +987,9 @@ class CdpWindow(QMainWindow):
         #: what the click is being asked about as it is answered: the group's
         #: items work on the pack, which is what decides an extract's question
         self._clicked_as_group = items is self._many_items
+        #: and which part of which asset an unpacking is about, when the click
+        #: stood on one file or folder rather than on an asset
+        self._clicked_unpack = unpack
         hidden = [item for item in items if item is not None and not item.isVisible()]
         for item in hidden:
             item.setVisible(True)
@@ -924,6 +1007,7 @@ class CdpWindow(QMainWindow):
         finally:
             self._clicked_assets = None
             self._clicked_as_group = False
+            self._clicked_unpack = None
             for item in hidden:
                 item.setVisible(False)
 
@@ -1008,7 +1092,10 @@ class CdpWindow(QMainWindow):
             return
 
         style = NameStyle.from_settings(self.settings)
-        answers = self._ask_about_existing(assets, Path(directory), style)
+        answers = self._ask_about_existing(
+            [target_path(export_name(asset, directory, style)) for asset in assets],
+            Path(directory),
+        )
         if answers is None:
             self.status_message("The extraction stopped.")
             return
@@ -1026,26 +1113,136 @@ class CdpWindow(QMainWindow):
         worker.start()
 
     # ------------------------------------------------------------------
+    # unpacking: the files an asset carries, as files of their own
+    # ------------------------------------------------------------------
+    def _unpack_these(self) -> None:
+        """Write the files of what was asked about out as ordinary files.
+
+        One file of an asset asks for the file to write it to, named for that
+        file; a folder of an asset's files, an asset, a pack and the whole
+        listing all ask for the folder to write into, and each asset gets a
+        folder of its own in there, named by the settings' pattern.  Which of the
+        two questions is asked follows the branch that was clicked, not the count
+        by itself: a pack holding one asset is still asked about as a pack.
+        """
+        asked = self._clicked_unpack
+        if asked is None:
+            chosen = self._asked_many()
+            if not chosen:
+                return
+            asked = _Unpack([UnpackRequest(asset) for asset in chosen])
+        if asked.one_file:
+            self._unpack_to_file(asked.requests[0])
+        else:
+            self._unpack(asked.requests)
+
+    def unpack_all(self) -> None:
+        """File menu: every opened asset's files, folders and all, into a folder.
+
+        The hierarchy the packs hold is the hierarchy that comes out: a folder
+        per asset, named as the settings name an extracted asset, with that
+        asset's own folders inside it.  Which pack an asset came from is not part
+        of the answer, so the same asset in two packs unpacks into one folder.
+        """
+        assets = self._whole_listing("unpack")
+        if assets:
+            self._unpack([UnpackRequest(asset) for asset in assets])
+
+    def _unpack(self, requests: list[UnpackRequest]) -> None:
+        """Ask for a folder, then write these files into it, one folder per asset.
+
+        Any file in that folder this run is about to replace is asked about
+        first, one box per file, and Cancel stops the whole run - the same rule
+        as an extraction, because the same files are at stake.  Those answers are
+        settled here, on the window's own thread, before the worker starts: a
+        thread that is writing has no business asking a person anything.
+        """
+        if self._refuse_another_run():
+            return
+        directory = QFileDialog.getExistingDirectory(
+            self, "Unpack files to a folder", self._last_folder()
+        )
+        if not directory:
+            return
+
+        style = NameStyle.from_settings(self.settings)
+        planned = planned_files(requests, Path(directory), style)
+        answers = self._ask_about_existing(planned, Path(directory))
+        if answers is None:
+            self.status_message("The unpacking stopped.")
+            return
+
+        self.worker = worker = UnpackWorker(requests, directory, style, answers)
+        worker.progressed.connect(self._unpack_progress)
+        worker.failed.connect(self.status_message)
+        worker.completed.connect(lambda report: self._unpack_done(report, directory))
+        self._start_run(
+            worker,
+            len(planned),
+            "unpacking",
+            f"Unpacking {len(planned)} files to {directory}...",
+        )
+        worker.start()
+
+    def _unpack_to_file(self, request: UnpackRequest) -> None:
+        """Ask for one file and write this one file of an asset into it.
+
+        The name the dialog starts with is the file's own name, since that is the
+        name the click was made on.  Whatever the dialog is answered with is the
+        name written, ending and all: an unpacked texture is a ``.tga``, a mesh is
+        a ``.im``, and the program has no opinion about either.  A file already
+        standing at that name is asked about, and "No" keeps it - the name was
+        typed rather than chosen out of a folder, so a second file beside it with
+        a number on it is not what "No" means.
+        """
+        suggested = str(Path(self._last_folder()) / Path(request.within).name)
+        name, _ = QFileDialog.getSaveFileName(self, "Unpack file", suggested, "All files (*)")
+        if not name:
+            return
+        target = Path(name)
+        policy = SavePolicy.SKIP
+        if not target.exists() or self._ask_overwrite(target.name) == QMessageBox.StandardButton.Yes:
+            policy = SavePolicy.OVERWRITE
+
+        try:
+            written = unpack_file(request, target, policy)
+        except (ChumpError, LzssError, OSError) as exc:
+            self.status_message(f"Could not write {name}: {exc}")
+            QMessageBox.warning(self, DISPLAY_NAME, f"Could not write the file:\n{exc}")
+            return
+        if written is None:
+            self.status_message(f"Left {name} as it was.")
+        else:
+            self.status_message(f"Wrote {written}.")
+
+    # ------------------------------------------------------------------
     # the files the folder already holds
     # ------------------------------------------------------------------
     def _ask_about_existing(
-        self, assets: list[Asset], directory: Path, style: NameStyle
+        self, targets: list[Path], base: Path | None = None
     ) -> dict[Path, SavePolicy] | None:
-        """Ask about every file in ``directory`` this run would replace.
+        """Ask about every file in ``targets`` that is already there.
 
-        The names come from the same pattern the run will write by, so the file
+        The names come from the same pattern the run will write by - the
+        extraction's :func:`~cdpexplorer.chump.write_asset` naming, or
+        :func:`cdpexplorer.unpack.planned_files` for an unpacking - so the file
         asked about is the file that would be written.  Nothing is asked about a
         name that is free, which is the usual case and why the questions are
         worked out here rather than written into every branch of the write.
 
+        ``base`` is the folder the run writes under.  A run that puts every file
+        in that one folder can name a file by its name, which is what the box
+        does; an unpacking spreads the files over a folder per asset, where two
+        assets can both hold a ``black.tga``, and then the question has to say
+        which one by the path inside that folder.
+
         Returns what to do with each file that was there, or None when the run
-        was cancelled: Cancel means nothing is written, not even the assets whose
-        files were free, because the person has said they do not want this run.
+        was cancelled: Cancel means nothing is written, not even the files whose
+        names were free, because the person has said they do not want this run.
         """
         wanted: list[Path] = []
         asked: set[Path] = set()
-        for asset in assets:
-            target = target_path(export_name(asset, directory, style))
+        for target in targets:
             if target not in asked and target.exists():
                 asked.add(target)
                 wanted.append(target)
@@ -1054,7 +1251,7 @@ class CdpWindow(QMainWindow):
         mode = "ask"
         answers: dict[Path, SavePolicy] = {}
         for target in wanted:
-            choice = self._overwrite_choice(target, multiple, mode)
+            choice = self._overwrite_choice(name_under(target, base), multiple, mode)
             if choice == "cancel":
                 return None
             if choice in ("all", "none"):
@@ -1064,8 +1261,8 @@ class CdpWindow(QMainWindow):
             )
         return answers
 
-    def _overwrite_choice(self, target: Path, multiple: bool, mode: str) -> str:
-        """Decide about ``target`` for one run.
+    def _overwrite_choice(self, name: str, multiple: bool, mode: str) -> str:
+        """Decide about one file of a run, named ``name`` for the box.
 
         ``mode`` carries a previous Yes or No to All (``"all"``/``"none"``);
         otherwise the person is asked.  Returns ``"yes"`` (replace this one),
@@ -1076,7 +1273,7 @@ class CdpWindow(QMainWindow):
             return "yes"
         if mode == "none":
             return "no"
-        return self._OVERWRITE_ANSWERS[self._ask_overwrite(target, multiple)]
+        return self._OVERWRITE_ANSWERS[self._ask_overwrite(name, multiple)]
 
     #: what each button of the overwrite box means
     _OVERWRITE_ANSWERS = {
@@ -1087,8 +1284,8 @@ class CdpWindow(QMainWindow):
         QMessageBox.StandardButton.Cancel: "cancel",
     }
 
-    def _ask_overwrite(self, target: Path, multiple: bool = False):
-        """Ask whether ``target``, which is already there, may be overwritten.
+    def _ask_overwrite(self, name: str, multiple: bool = False):
+        """Ask whether ``name``, which is already there, may be overwritten.
 
         A plain Yes/No box by default; when the run would replace several files
         the box also offers Yes to All, No to All and Cancel, so one click can
@@ -1101,7 +1298,7 @@ class CdpWindow(QMainWindow):
         """
         box = QMessageBox(self)
         box.setWindowTitle("Already exists")
-        box.setText(f"{target.name} already exists.\nOverwrite it?")
+        box.setText(f"{name} already exists.\nOverwrite it?")
         box.setIcon(QMessageBox.Icon.Question)
         buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         if multiple:
@@ -1128,6 +1325,29 @@ class CdpWindow(QMainWindow):
         if report.problems:
             lines = [message for _, message in report.problems]
             self._warn_lines("Some assets could not be written:", lines)
+
+    def _unpack_progress(self, done: int, total: int) -> None:
+        """The bar along, counting files rather than assets.
+
+        The bar was set up with the count of files the listing's names promised;
+        what the pack actually holds wins when the two disagree, which is what
+        keeps a run from finishing at three quarters of the bar.
+        """
+        if self.progress.maximum() != total:
+            self.progress.setMaximum(total)
+        self.progress.setValue(done)
+        self.status_message(f"Unpacking {done} of {total} files...")
+
+    def _unpack_done(self, report, directory: str) -> None:
+        if report is None:
+            self.status_message("The unpacking stopped.")
+            return
+        where = f"Files are in {directory}."
+        said = f"{report.summary}. {where}"
+        self.status_message(f"Stopped: {said}" if report.stopped else said)
+        if report.problems:
+            lines = [message for _, message in report.problems]
+            self._warn_lines("Some files could not be written:", lines)
 
     def _name_without_suffix(self, asset: Asset) -> str:
         """What one asset would be called in a folder, without its .cdp."""
@@ -1386,6 +1606,54 @@ class CdpWindow(QMainWindow):
 def _rows_of(assets: list[Asset]) -> str:
     """The assets as CSV rows: no header row, and no line at the end."""
     return export.detail_rows_text(assets, header=False).rstrip("\r\n")
+
+
+def _asset_branch_of(item) -> QTreeWidgetItem | None:
+    """The nearest branch at or above ``item`` that stands for one asset.
+
+    Down among an asset's files and folders the branch itself holds no kuid, but
+    the asset it hangs under is the one the listing has a row for, and that is the
+    asset a click on one of those files is about.
+    """
+    while item is not None:
+        if item.data(0, ASSET_KUID_ROLE) is not None:
+            return item
+        item = item.parent()
+    return None
+
+
+def _within_asset(item) -> tuple[str, bool]:
+    """One of an asset's own files or folders: its path inside the asset, and
+    whether it is a folder.
+
+    Empty for every branch that is not one of them - the root, a pack, an asset's
+    kuid.  Both answers matter: the path says what to write, and a single file is
+    asked about by name where a folder is asked about by folder.
+    """
+    folder = item.data(0, ASSET_FOLDER_ROLE)
+    if folder is not None:
+        return str(folder), True
+    path = item.data(0, ASSET_FILE_ROLE)
+    if path is not None:
+        return str(path), False
+    return "", False
+
+
+def name_under(target: Path, base: Path | None) -> str:
+    """``target`` spelled the way the overwrite box should spell it.
+
+    Inside ``base`` when there is one and the file really does sit under it: an
+    unpacking writes a folder per asset, and two assets can each carry a file of
+    the same name, so a bare name would be the same sentence about two different
+    files.  Anything else - no folder given, or a path outside it - is named by
+    its own name, which is all a person needs when they chose that name themselves.
+    """
+    if base is None:
+        return target.name
+    try:
+        return str(target.relative_to(base))
+    except ValueError:
+        return target.name
 
 
 def _dropped_files(event) -> list[str]:

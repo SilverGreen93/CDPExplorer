@@ -47,8 +47,10 @@ from .chump import (
     CHUMP_MAGIC,
     CMPA_MAGIC,
     HEADER_SIZE,
+    AssetContents,
     ChumpError,
     pack_asset,
+    read_asset_contents,
     read_asset_tags,
 )
 from .kuid import KUID_BYTES, Kuid
@@ -56,6 +58,7 @@ from .kuid import KUID_BYTES, Kuid
 __all__ = [
     "CMPA_END_MARKER",
     "RECORD_HEADER_SIZE",
+    "asset_contents_from",
     "extract_assets_from",
     "read_assets_from",
 ]
@@ -220,14 +223,49 @@ def _pack_record(data: bytes, source: Path, asset: Asset) -> bytes:
     :func:`cdpexplorer.chump.pack_asset` writes the container tag the archive
     never had around them.
     """
+    begin, end = _record_tag_span(data, source, asset)
+    document = asset.tag_offset + RECORD_HEADER_SIZE
+    return pack_asset(
+        data[document:document + 12], asset.container_name, data[begin:end], asset.kuid
+    )
+
+
+def asset_contents_from(
+    data: bytes, source: Path, assets: list[Asset] | None = None
+) -> list[AssetContents]:
+    """The files of an archive's assets, the archive already in memory.
+
+    The same answer :func:`cdpexplorer.chump.asset_contents` gives for a pack:
+    a record's asset tags are the top level of its chump document rather than a
+    container inside one, and apart from that the files inside them are read
+    exactly the same way.  Whether their bytes are LZSS blobs or plain files is
+    said by each record's own ``compression`` tag, so one archive can hold both
+    kinds and both come back right.
+    """
+    if assets is None:
+        assets = read_assets_from(data, source)
+
+    contents: list[AssetContents] = []
+    for asset in assets:
+        if asset.source != source:
+            raise ChumpError(f"{asset.source} is not {source}")
+        begin, end = _record_tag_span(data, source, asset)
+        contents.append(read_asset_contents(data, source, begin, end, asset))
+    return contents
+
+
+def _record_tag_span(data: bytes, source: Path, asset: Asset) -> tuple[int, int]:
+    """Where one record's asset tags are: inside its chump document.
+
+    Past the record header and the document's own header, and no further than
+    the record itself ends - a record cut short by a download that stopped keeps
+    the tags that were written and nothing past them.
+    """
     document = asset.tag_offset + RECORD_HEADER_SIZE
     end = asset.tag_offset + asset.tag_size
     if document + HEADER_SIZE > end or end > len(data):
         raise ChumpError(f"{source}: {asset.kuid_text} is past the end of the file")
     _check_document(data, document, source)
 
-    payload = document + HEADER_SIZE
-    payload_end = min(payload + _content_length(data, document), end)
-    return pack_asset(
-        data[document:document + 12], asset.container_name, data[payload:payload_end], asset.kuid
-    )
+    begin = document + HEADER_SIZE
+    return begin, min(begin + _content_length(data, document), end)

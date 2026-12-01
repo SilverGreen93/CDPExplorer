@@ -3,8 +3,10 @@
 [![GitHub release (latest by date)](https://img.shields.io/github/v/release/SilverGreen93/CDPExplorer)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) [![Downloads (Latest Release)](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/latest/total?label=latest%20release%20downloads)](https://github.com/SilverGreen93/CDPExplorer/releases/latest) ![GitHub all releases](https://img.shields.io/github/downloads/SilverGreen93/CDPExplorer/total?label=total%20downloads)
 
 Browser for Trainz `.cdp` packs: it lists every asset inside one and writes any
-of them back out as a pack of its own. A `.cdp2` - the name Trainz Classics
-gives a pack it downloads - is the same kind of file and opens the same way, and
+of them back out as a pack of its own, or takes the files out of them - the
+textures, meshes, scripts and sounds an asset carries - as ordinary files. A
+`.cdp2` - the name Trainz Classics gives a pack it downloads - is the same kind
+of file and opens the same way, and
 so does a `.cmpa`: a CMP archive, the bundle Content Manager Plus writes as one
 small pack per asset rather than one pack for the lot.
 
@@ -15,17 +17,22 @@ Features:
   description and the pack they came from
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
-- Right-click a row, an asset's branch or a whole pack for its copies, its
-  exports and its extraction, without reaching up to the menus
+- Right-click a row, an asset's branch, one of an asset's files or a whole pack
+  for its copies, its exports, its extraction and its unpacking, without reaching
+  up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose, and asks about a
   file that is already in the folder before replacing it
+- Unpacks the files inside the assets instead: one file, one of an asset's
+  folders, one asset or every asset opened, each asset in a folder named by the
+  same pattern, with the folders the asset holds made again inside it
 - Reads several packs into one listing in the background, one pack at a time,
   and says which pack it could not read and why
 - Shows a bar in the status line while packs are being read or written out, with
   a **Cancel** button beside it, so a long run can be stopped at any point
 - Exports the listing, or the rows you picked out of it, as CSV
-- Comes as a window and as a command line, both doing the same thing
+- Comes as a window and as a command line, both reading the packs and writing
+  assets out the same way
 
 ![CDP Explorer screenshot](assets/screenshot.png)
 
@@ -132,6 +139,8 @@ folder the pack is in and prints both listings on stdout.
 - Anything said about the run - how many assets were read, progress, where the
   files went - goes to **stderr**, so the listings on stdout stay clean and
   pipeable. `-q` silences it, `-v` adds one line per file written.
+- Taking the files *out of* an asset - the textures, meshes and scripts it
+  carries - is the window's work: the command line writes assets and stops there.
 - The exit code is `0` unless something could not be read or written; a pack
   with nothing in it is not an error, a pack that is not a pack is.
 - With no arguments at all it prints this help and stops.
@@ -159,7 +168,11 @@ menu item asks for it.
 - **File**: Open file... (Ctrl+O), Close all (Ctrl+W); below a line, Export
   KUID list..., Export Asset list... and Export Asset details... (Ctrl+E); below
   another line, Extract as individual CDPs... (Ctrl+X) - every asset on the
-  listing, one file each, into a folder you name; then Exit (Alt+F4). Everything
+  listing, one file each, into a folder you name - and Unpack all files to...
+  (Ctrl+U), which takes the files out of the assets instead of the assets out of
+  the pack: a folder per asset, named by the same pattern Settings... names an
+  extracted asset by, with that asset's textures, meshes and scripts inside it in
+  the folders the asset itself holds; then Exit (Alt+F4). Everything
   under the first line works on the opened packs as a whole - the root of the
   tree on the left - so whatever the listing has selected, and whatever the two
   filter boxes have hidden, does not change what is written. The open dialog
@@ -180,23 +193,26 @@ menu item asks for it.
   the shortcuts are the same in both places - and the word in the bar says which
   half is coming before it is opened. One row picked out gives that asset's items
   - Copy KUID (Ctrl+C), Copy Asset (kuid and name together, Ctrl+I), Copy Asset
-  details (the row as CSV text) and Extract as individual CDP..., which asks for
+  details (the row as CSV text), Extract as individual CDP..., which asks for
   one file to write and offers both `*.cdp` and `*.cdp2` - one container under
-  either ending, and the ending you type is the ending that gets written. Only a
+  either ending, and the ending you type is the ending that gets written - and
+  Unpack files to..., which writes that asset's own files out into a folder of
+  its own. Only a
   loose `.chump` cannot be written, so a name ending that way comes out as
   `.cdp`. A run of rows gives the listing's items instead: the same three copies
   for the whole group, with the same two keys on them - Ctrl+C the kuids of every
   row picked, Ctrl+I the kuid and name of each, one per line - then Export KUID
   list... and Export Asset list... to a `.txt` you name, Export Asset details...
-  to a `.csv` with a header row, and Extract as individual CDPs... to a folder.
+  to a `.csv` with a header row, Extract as individual CDPs... to a folder, and
+  Unpack files to... to a folder of one folder per asset.
   The half on show follows the selection, and each of the two keys is written on
   the item of that half that does the same thing, so Ctrl+C copies one kuid for
   one row and a list of them for a run; the hidden half stays quiet, and the
-  grid's own Ctrl+C for copying cells is not reached. Extracting has no key of
-  its own here: Ctrl+X is the File menu's, and it asks about every opened pack
-  rather than the rows picked out. A double-click on a row opens that asset's
-  branch in the tree, its folders with it, so everything the asset holds is in
-  sight - it writes nothing and asks for no name.
+  grid's own Ctrl+C for copying cells is not reached. Extracting and unpacking
+  have no key of their own here: Ctrl+X and Ctrl+U are the File menu's, and they
+  ask about every opened pack rather than the rows picked out. A double-click on a
+  row opens that asset's branch in the tree, its folders with it, so everything
+  the asset holds is in sight - it writes nothing and asks for no name.
 - A right click asks about whatever is under the cursor: one row gets that
   asset's items, several rows get the listing's. The tree answers at its root, at
   a file and at an asset's kuid - and a file branch or the root always brings up
@@ -205,7 +221,11 @@ menu item asks for it.
   asked about and not a row. A file's branch adds Remove after a line, the one
   item that is not an asset command. A kuid branch is one asset and gets that
   asset's items. The folders and files listed under a kuid are part of an asset
-  rather than assets of their own, so they bring up nothing.
+  rather than assets of their own, so their menu holds the one thing there is to
+  ask of them: Unpack files to... A folder brings the files it holds out into a
+  folder of the same name in the folder you choose; one file asks for the name to
+  write it to, starting at its own name, since a texture unpressed is a `.tga` and
+  a mesh is a `.im` and what you type is what gets written.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the
@@ -283,8 +303,10 @@ menu item asks for it.
   is already written.
 - The status line says what was read and what could not be; the corner shows
   how many rows are on screen out of how many were read; the bar between them
-  runs through whichever long job is going - a folder of packs being read in, or
-  a run of them being written out - and counts the files it is working through.
+  runs through whichever long job is going - a folder of packs being read in, a
+  run of them being written out, or their files being unpacked - and counts the
+  files it is working through, which for an unpacking is the files inside the
+  assets rather than the assets themselves.
 - *Cancel*, to the right of that bar, stops either job. It is only on show while
   something is running, and it stops after the file in hand rather than in the
   middle of one: what has already been read stays on the listing, what has
@@ -323,7 +345,13 @@ menu item asks for it.
   there. When the run would replace several files the box adds Yes to All, No
   to All and Cancel: one plain Yes or No settles only the file it names and the
   next is asked again, and Cancel stops the run before anything at all is
-  written. Nothing is asked about a name that is free.
+  written. Nothing is asked about a name that is free. An unpacking asks the same
+  boxes, and names each file by where it stands inside the folder chosen -
+  *"kuid 5699 3200131\b\block2.bmp already exists."* - because two assets can
+  each carry a file called `black.tga` and two boxes that only said
+  `black.tga` would be two questions nobody could tell apart. One file unpacked
+  to a name you typed is a plain Yes or No: the name is yours rather than one
+  the program chose, so *No* keeps your file and writes nothing beside it.
 - The window comes back the size it was closed at, and maximized if it was
   closed maximized; un-maximizing it goes back to that remembered size rather
   than to the screen's.
@@ -351,26 +379,28 @@ in Settings... deletes the file.
 
 ```
 src/cdpexplorer/chump.py       the .cdp, .cdp2 and .chump reader and writer:
-                               read_assets, write_asset
+                               read_assets, write_asset, asset_contents
 src/cdpexplorer/cmpa.py        the .cmpa archive: a chump document per asset,
                                read with chump.py's tag reader
+src/cdpexplorer/lzss.py        the coder an asset's files are written in: decode_blob
 src/cdpexplorer/asset.py       Asset: the tags a row shows; ten columns
                                for a CSV, nine for the grid
 src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
 src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
-src/cdpexplorer/extraction.py  extract_to(): the one way a pack is unpacked
+src/cdpexplorer/extraction.py  extract_to(): the one way an asset is written as a pack
+src/cdpexplorer/unpack.py      unpack_to(): the files inside an asset, as files
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
 src/cdpexplorer/authors.py     local_assets.tdx: the account names behind author
                                ids, and the page that says what they are
 src/cdpexplorer/paths.py       where that folder is, per system
 src/cdpexplorer/cli.py         command line
 src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
-                               extract.py, authors.py, filter.py, tree.py,
-                               settings_dialog.py, about.py, resources.py
+                               extract.py, unpack.py, authors.py, filter.py,
+                               tree.py, settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         564 tests
+tests/                         645 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
@@ -383,7 +413,10 @@ The window and the command line both go through `extraction.py`, so an extracted
 pack is written the same way by both; `chump.py` is the only thing that reads or
 writes a chump block - `cmpa.py` walks an archive's records and asks `chump.py`
 for the tags inside them - and `filenames.py` is the only thing that decides a
-name.
+name.  An unpacking goes the other way: `chump.py` and `cmpa.py` hand over each
+asset's files as the pack stores them, `lzss.py` takes the coding off one at a
+time, and `unpack.py` decides where each lands - so one unreadable file costs one
+line in the report rather than the whole asset.
 The `gui/` package is the only part that imports Qt, which is why the CLI builds
 into a 10 MB exe with no Qt in it at all.
 
@@ -433,6 +466,16 @@ The GUI tests drive a real window off-screen - menus, sort orders, the filter
 box and its dropdown, both dialogs, drag and drop - so the window is covered
 too, not just the reader. Without PyQt6 installed they skip.
 
+The files inside the assets are checked two ways, since a decoder has no proof
+but its output: the worked examples of `lzss-format.md` spelled out byte by byte,
+and the samples' own files - a JPEG, a bitmap, an IM and a TGA header, where a
+tree decoded one bit wrong would give noise - each coming out at the length its
+own header declares.  The pack and the archive of the same five assets have to
+answer with the same bytes at every path.  What an unpacking writes is then
+checked against the names the window would have asked about beforehand: the same
+files in the same folders, the asset's own folders among them, and one damaged
+file costing one line of the report rather than the asset.
+
 ## Building
 
 PyInstaller cannot cross-compile, so `build.py` builds what its host OS
@@ -480,6 +523,12 @@ described here: [Chump File Format Specification](chump-format.md)
 The CMPA archive format - the bundle Content Manager Plus writes, holding one
 CHUMP document per asset - was determined by reverse-engineering and is described
 here: [CMPA File Format Specification](cmpa-format.md)
+
+The coding the files inside an asset are stored in - LZSS with an adaptive
+Huffman tree, one blob per file, each declared with the length it has to come out
+at - was determined by reverse-engineering, checked against the sample packs and
+the packs' own texture descriptions, and is described here:
+[LZSS File Format Specification](lzss-format.md)
 
 The binary KUID format was determined by reverse-engineering and is described
 here: [KUID Format Specification](kuid-format.md)
