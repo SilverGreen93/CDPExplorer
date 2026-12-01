@@ -1166,13 +1166,14 @@ class CdpWindow(QMainWindow):
             return
 
         style = NameStyle.from_settings(self.settings)
-        planned = planned_files(requests, Path(directory), style)
+        as_text = self.settings.config_as_text
+        planned = planned_files(requests, Path(directory), style, as_text)
         answers = self._ask_about_existing(planned, Path(directory))
         if answers is None:
             self.status_message("The unpacking stopped.")
             return
 
-        self.worker = worker = UnpackWorker(requests, directory, style, answers)
+        self.worker = worker = UnpackWorker(requests, directory, style, answers, as_text)
         worker.progressed.connect(self._unpack_progress)
         worker.failed.connect(self.status_message)
         worker.completed.connect(lambda report: self._unpack_done(report, directory))

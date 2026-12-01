@@ -56,6 +56,7 @@ def test_every_known_setting_has_a_default(where):
     assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
+    assert settings.config_as_text is False, "the tags are what the game reads back"
     assert settings.resolve_authors is False, "nothing is asked before anybody agrees"
 
 
@@ -133,13 +134,16 @@ def test_the_file_is_read_as_json_by_a_person(where):
     settings = Settings(where)
     settings.file_name_pattern = "$username ($kuid)"
     settings.use_kuid2 = True
+    settings.config_as_text = True
     written = json.loads(where.read_text(encoding="utf-8"))
     assert written["file_name_pattern"] == "$username ($kuid)"
     assert written["file_use_kuid2"] is True
+    assert written["unpack_config_text"] is True
     assert set(written) <= {
         "file_name_pattern",
         "file_use_underscores",
         "file_use_kuid2",
+        "unpack_config_text",
         "resolve_authors",
         "window_width",
         "window_height",

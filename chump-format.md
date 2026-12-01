@@ -122,3 +122,18 @@ In the end, there are 3 required tags:
 * **kind** - must be "archive"
 * **package-version** - always 1
 * **username** - always "unknown"
+
+## The same config loose
+
+The subcontainer named after the kuid *is* the asset's config, so a loose asset
+folder keeps those very tags in a file of their own, `config.chump`: the same
+twelve header bytes, a content length of their own, and the asset's tags under
+them - the top level of the document being the asset itself rather than one
+container inside it. `config.txt` is the same tags again, as text: the value of a
+tag in column 40, two spaces for every level of containers, an empty container
+with nothing between its braces, and a blank line over every container carrying
+its own indent.
+
+What both leave out is `compression` and `files`. Those two say how the pack
+stored the asset's files; in a loose folder the files are files of their own,
+uncompressed, and have no need of them.

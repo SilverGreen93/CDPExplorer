@@ -1,0 +1,44 @@
+﻿
+kuid                                    <kuid:393457:13>
+kind                                    "bogey"
+animdist                                5
+
+mesh-table
+{
+  default
+  {
+    mesh                                "lxd2_bogey.im"
+    anim                                "anim.kin"
+    animation-loop-speed                1
+    auto-create                         1
+  }
+  
+  shadow
+  {
+    mesh                                "lxd2_shadow/lxd2_shadow.im"
+  }
+}
+
+obsolete-table
+{
+}
+category-class                          "AC"
+category-region-0                       "PL"
+category-era-0                          "1960s"
+category-era-1                          "1970s"
+category-era-2                          "1980s"
+category-era-3                          "1990s"
+category-era-4                          "2000s"
+category-era-5                          "2010s"
+asset-filename                          "lxd2_bogey"
+trainz-build                            1.5
+username                                "wozek lxd2 268"
+author                                  "Shaggy_pl"
+organisation                            "smpkw"
+contact-email                           "rafalbury95@gmail.com"
+contact-website                         "www.trainz.pl"
+license                                 "Model stworzył Sir_M. Model created Sir_M. Free for non commercial use. Any redistribution of these content only with author (My) approval.Bezplatny do uzytku niekomercyjnego. Jakiekolwiek rozpowszechnianie tego dodatku wymaga akceptacji autora (Mojej). Copyright Shaggy 2010"
+
+kuid-table
+{
+}

@@ -11,7 +11,9 @@ progress bar it is, what a stopped run leaves behind, and what a damaged file
 costs - one complaint, not the whole asset.
 
 Everything is written into ``tmp_path``; the samples of ``test_files`` are only
-ever read.
+ever read.  A file's count in these tests is therefore one more than the pack's
+file list says: an asset's own ``config`` comes out beside its files, since a
+folder of loose files without it is not an asset anybody can load.
 """
 
 from __future__ import annotations
@@ -23,9 +25,12 @@ import pytest
 
 from cdpexplorer.asset import Asset
 from cdpexplorer.chump import SavePolicy, read_assets, target_path
+from cdpexplorer.chumptext import render_text
 from cdpexplorer.filenames import NameStyle
 from cdpexplorer.kuid import Kuid
 from cdpexplorer.unpack import (
+    CONFIG_CHUMP_NAME,
+    CONFIG_TEXT_NAME,
     UnpackReport,
     UnpackRequest,
     planned_files,
@@ -71,7 +76,7 @@ def test_every_file_of_a_pack_comes_out_under_a_folder_named_for_the_asset(tmp_p
         "kuid 5699 3200131",
         "kuid 5699 320014",
     ]
-    assert report.saved == 55
+    assert report.saved == 60, "55 files and one config for each of the five assets"
     assert report.problems == []
     assert all(path.is_file() for path in report.written)
 
@@ -119,8 +124,8 @@ def test_the_pack_an_asset_came_from_is_left_out_of_the_name(tmp_path):
         "Al_trava_1",
         "Al_trava_2",
     ]
-    assert report.saved == 110
-    assert len(written_under(tmp_path)) == 110
+    assert report.saved == 120
+    assert len(written_under(tmp_path)) == 120
     assert "Al_trava_1/1.jpg" in written_under(tmp_path)
     assert "Al_trava_1/1 (1).jpg" in written_under(tmp_path)
 
@@ -140,7 +145,7 @@ def test_the_files_that_come_out_are_the_files_the_pack_holds(tmp_path):
 
 def test_the_output_folder_is_made_when_it_is_not_there(tmp_path):
     into = tmp_path / "a" / "deeper" / "folder"
-    assert unpack_to(assets_of("wozek lxd2.cdp"), into).saved == 12
+    assert unpack_to(assets_of("wozek lxd2.cdp"), into).saved == 13
     assert into.is_dir()
 
 
@@ -148,6 +153,63 @@ def test_nothing_asked_for_writes_nothing(tmp_path):
     report = unpack_to([], tmp_path)
     assert (report.saved, report.skipped, report.problems) == (0, 0, [])
     assert list(tmp_path.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# the asset's own settings, which are not one of its files
+# ---------------------------------------------------------------------------
+def test_the_asset_comes_out_with_its_own_config(tmp_path):
+    """Without its settings, a folder of meshes and textures is not an asset.
+
+    A pack keeps them as the container the files hang under rather than as one of
+    them, so they come out beside the files - as ``config.chump``, the tags as the
+    game stores them, with nothing said about how the pack held the files.
+    """
+    unpack_to(assets_of("wozek lxd2.cdp"), tmp_path)
+
+    written = written_under(tmp_path)
+    assert "kuid 393457 13/config.chump" in written
+    config = (tmp_path / "kuid 393457 13" / "config.chump").read_bytes()
+    assert config[:4] == b"ACS$"
+
+    text = render_text(config)
+    assert "kuid" + " " * 36 + "<kuid:393457:13>" in text
+    assert '"lxd2_bogey.im"' in text
+    assert not [line for line in text.split("\r\n") if line.strip().startswith(("files", "compression"))]
+
+
+def test_the_text_form_takes_the_tags_place_when_the_settings_ask(tmp_path):
+    """The same settings as ``config.txt`` - and no ``config.chump`` beside it."""
+    unpack_to(assets_of("wozek lxd2.cdp"), tmp_path, as_text=True)
+
+    written = written_under(tmp_path)
+    assert "kuid 393457 13/config.txt" in written
+    assert not [name for name in written if name.endswith("config.chump")]
+    text = (tmp_path / "kuid 393457 13" / "config.txt").read_bytes()
+    assert text.startswith(b"\xef\xbb\xbf\r\nkuid ")
+    assert b'"lxd2_bogey.im"' in text
+
+
+def test_the_config_is_asked_about_like_every_other_file(tmp_path):
+    """The names the window asks about include the config, under the name it will be written."""
+    requests = [UnpackRequest(asset) for asset in assets_of("wozek lxd2.cdp")]
+
+    assert planned_files(requests, tmp_path)[-1].name == CONFIG_CHUMP_NAME
+    assert planned_files(requests, tmp_path, as_text=True)[-1].name == CONFIG_TEXT_NAME
+    for as_text in (False, True):
+        into = tmp_path / ("text" if as_text else "tags")
+        planned = planned_files(requests, into, as_text=as_text)
+        report = unpack_to(requests, into, as_text=as_text)
+        assert sorted(planned) == sorted(report.written)
+
+
+def test_a_part_of_an_asset_has_no_config_of_its_own(tmp_path):
+    """One texture, or one folder of them, is not an asset and brings no settings."""
+    bogey = assets_of("wozek lxd2.cdp")[0]
+    for within in ("lxd2_shadow", "lxd2_shadow/black.tga", "wozek.texture.txt"):
+        unpack_to([UnpackRequest(bogey, within)], tmp_path / within)
+
+    assert [path.name for path in tmp_path.rglob("config.*")] == []
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +272,7 @@ def test_a_folder_of_nothing_is_still_a_folder(tmp_path):
     assert (tmp_path / "one asset" / "sound" / "cabin.txt").read_bytes() == (
         b"\r\nsontkar switch_6.wav\r\n"
     )
-    assert report.saved == 1
+    assert report.saved == 2, "the one file, and the asset's config"
 
 
 def test_a_folder_two_deep_comes_out_two_deep(tmp_path):
@@ -236,12 +298,13 @@ def test_a_folder_two_deep_comes_out_two_deep(tmp_path):
     )
 
     assert written_under(tmp_path / "whole" / "one asset") == [
+        "config.chump",
         "sound/switch.txt",
         "sound/voice/cabin.txt",
     ]
     assert written_under(tmp_path / "deep") == ["sound/voice/cabin.txt"]
     assert [path.name for path in (tmp_path / "deep").iterdir()] == ["sound"]
-    assert (whole.saved, deep.saved) == (2, 1)
+    assert (whole.saved, deep.saved) == (3, 1), "the whole asset has its config, the folder does not"
 
 
 # ---------------------------------------------------------------------------
@@ -250,9 +313,9 @@ def test_a_folder_two_deep_comes_out_two_deep(tmp_path):
 @pytest.mark.parametrize(
     "policy,files,saved,skipped",
     [
-        (SavePolicy.RENAME, 24, 12, 0),
-        (SavePolicy.SKIP, 12, 0, 12),
-        (SavePolicy.OVERWRITE, 12, 12, 0),
+        (SavePolicy.RENAME, 26, 13, 0),
+        (SavePolicy.SKIP, 13, 0, 13),
+        (SavePolicy.OVERWRITE, 13, 13, 0),
     ],
     ids=["rename", "skip", "overwrite"],
 )
@@ -302,7 +365,7 @@ def test_a_file_somebody_agreed_to_replace_is_replaced(tmp_path):
         answers={taken: SavePolicy.OVERWRITE},
     )
 
-    assert (report.saved, report.skipped) == (12, 0)
+    assert (report.saved, report.skipped) == (13, 0)
     assert len(taken.read_bytes()) == 196664
 
 
@@ -313,7 +376,7 @@ def test_a_file_somebody_declined_to_replace_is_left_alone(tmp_path):
 
     report = unpack_to(assets_of("wozek lxd2.cdp"), tmp_path, answers={taken: SavePolicy.SKIP})
 
-    assert (report.saved, report.skipped) == (11, 1)
+    assert (report.saved, report.skipped) == (12, 1)
     assert taken.read_bytes() == b"old bytes"
     assert not (taken.parent / "wozek (1).bmp").exists(), "and no numbered copy beside it"
 
@@ -326,8 +389,8 @@ def test_two_assets_named_the_same_keep_both_of_their_files(tmp_path):
 
     report = unpack_to(chosen, tmp_path, NameStyle(["username"]))
 
-    assert report.saved == 55
-    assert len(written_under(tmp_path)) == 55
+    assert report.saved == 60
+    assert len(written_under(tmp_path)) == 60, "five configs wanting one name keeps five of them"
 
 
 def test_an_answer_covers_one_file_and_not_the_next_one_wanting_the_same_name(tmp_path):
@@ -346,7 +409,7 @@ def test_an_answer_covers_one_file_and_not_the_next_one_wanting_the_same_name(tm
 
     report = unpack_to(chosen, tmp_path, NameStyle(["username"]), answers={taken: SavePolicy.OVERWRITE})
 
-    assert report.saved == 8
+    assert report.saved == 10
     assert sorted(path.name for path in (tmp_path / "Al_trava_1").iterdir()) == [
         "1 (1).im",
         "1 (1).jpg",
@@ -356,6 +419,8 @@ def test_an_answer_covers_one_file_and_not_the_next_one_wanting_the_same_name(tm
         "1.jpg",
         "1_a (1).bmp",
         "1_a.bmp",
+        "config (1).chump",
+        "config.chump",
     ]
     assert len(taken.read_bytes()) == 37694, "the file that was there was replaced once"
 
@@ -412,7 +477,7 @@ def test_progress_is_told_after_every_file(tmp_path):
     seen: list[tuple[int, int]] = []
     unpack_to(chosen, tmp_path, progress=lambda done, total: seen.append((done, total)))
 
-    total = 55
+    total = 60
     assert seen == [(n, total) for n in range(1, total + 1)]
 
 
@@ -474,12 +539,12 @@ def test_a_damaged_file_is_one_complaint_and_the_rest_of_the_asset_still_comes_o
     )
     report = unpack_to(read_assets(pack), tmp_path, NameStyle(["username"]))
 
-    assert report.saved == 1
+    assert report.saved == 2, "the one good file, and the asset's config"
     assert len(report.problems) == 1
     assert "mesh.im" in report.problems[0][1]
     good = tmp_path / "one asset" / "good.texture.txt"
     assert good.read_bytes() == b"Primary=good.bmp\r\nTile=st\r\n"
-    assert report.summary == "1 file saved, 1 failed"
+    assert report.summary == "2 files saved, 1 failed"
 
 
 def test_an_asset_that_carries_no_compression_is_written_as_it_stands(tmp_path):
@@ -492,10 +557,10 @@ def test_an_asset_that_carries_no_compression_is_written_as_it_stands(tmp_path):
     )
     report = unpack_to(read_assets(pack), tmp_path, NameStyle(["username"]))
 
-    assert report.saved == 2
+    assert report.saved == 3
     assert report.problems == []
     under = tmp_path / "one asset"
-    assert written_under(under) == ["plain.txt", "sound/cabin.txt"]
+    assert written_under(under) == ["config.chump", "plain.txt", "sound/cabin.txt"]
     assert (under / "plain.txt").read_bytes() == b"just bytes"
 
 
@@ -513,7 +578,7 @@ def test_a_file_that_cannot_be_written_is_reported_and_the_run_carries_on(tmp_pa
     monkeypatch.setattr(unpacking, "write_file", refusing)
     report = unpack_to(assets_of("wozek lxd2.cdp"), tmp_path)
 
-    assert report.saved == 11
+    assert report.saved == 12
     assert len(report.problems) == 1
     assert "hamulec.tga" in report.problems[0][1]
     assert "the disk is not having it" in report.problems[0][1]

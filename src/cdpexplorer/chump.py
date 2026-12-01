@@ -428,23 +428,38 @@ class AssetContents:
     #: whether the asset's ``compression`` tag says "LZSS".  A CMPA record may
     #: say nothing instead, and then its file tags hold the files as they stand.
     compressed: bool = False
+    #: the asset's own settings, as a ``config.chump`` of its own: the header of
+    #: the document it came from, the length of what is kept, and the asset's
+    #: tags.  This is not one of the ``files`` - an asset's config is not listed
+    #: among its files, it is the container those files hang under - and it is
+    #: what a loose asset folder needs beside the files to be an asset at all.
+    #: Only the two tags that say how the files are stored are left out, since
+    #: the files come out of them and carry no need for them.
+    config: bytes = b""
 
 
 def read_asset_contents(
-    data: bytes, source: Path, begin: int, end: int, asset: Asset
+    data: bytes, source: Path, begin: int, end: int, asset: Asset, document: int = 0
 ) -> AssetContents:
     """The files an asset carries, read from the tags held between ``begin`` and ``end``.
 
     Those are the same tags :func:`read_asset_tags` reads - an asset's own - and
     they are read the same way here: only ``compression`` and ``files`` are of
-    any use for this, and every other tag is stepped over by length.  The file
-    bytes are kept as the pack stores them.
+    any use for the files, and every other tag is stepped over by length.  The
+    file bytes are kept as the pack stores them.
+
+    ``document`` is where the chump document those tags belong to starts - at the
+    front of a pack, further in for one record of an archive - which is where the
+    version written into the asset's ``config.chump`` comes from.
     """
     reader = _Reader(data, source)
     reader.seek(begin)
     contents = AssetContents(asset)
     files_at = 0
     files_end = 0
+    #: the asset's own tags, kept exactly as the pack holds them: every tag but
+    #: the two that speak for the pack rather than for the asset
+    body = bytearray()
 
     while reader.position < end:
         tag = _read_tag(reader)
@@ -453,12 +468,16 @@ def read_asset_contents(
             contents.compressed = value.strip(b"\x00").upper() == b"LZSS"
         elif tag.name == "files" and tag.tag_type == CONTAINER:
             files_at, files_end = reader.position, tag.end
+        else:
+            body += data[tag.offset:tag.end]
         reader.seek(tag.end)
 
     if files_at:
         walker = _Reader(data, source)
         walker.seek(files_at)
         _read_file_blobs(walker, files_end, "", contents)
+    header = data[document:document + HEADER_SIZE - 4]
+    contents.config = header + struct.pack("<I", len(body)) + bytes(body)
     return contents
 
 

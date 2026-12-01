@@ -46,12 +46,15 @@ class UnpackWorker(QThread):
         directory: str | Path,
         style: NameStyle | None = None,
         answers: dict[Path, SavePolicy] | None = None,
+        as_text: bool = False,
     ) -> None:
         super().__init__()
         self.requests = list(requests)
         self.directory = Path(directory)
         self.style = style or NameStyle()
         self.answers = answers or {}
+        #: whether each asset's settings come out as config.txt rather than config.chump
+        self.as_text = as_text
         self._stopping = False
 
     def run(self) -> None:  # QThread entry point
@@ -63,6 +66,7 @@ class UnpackWorker(QThread):
                 answers=self.answers,
                 progress=self.progressed.emit,
                 stop=lambda: self._stopping,
+                as_text=self.as_text,
             )
         except Exception as exc:  # a thread that dies quietly is worse than one that says why
             self.failed.emit(str(exc))

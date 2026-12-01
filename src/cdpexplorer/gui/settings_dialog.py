@@ -1,8 +1,9 @@
 """Settings: what an extracted asset's file is called, and who made it.
 
-There is very little to set, so there is no tabbed wall of options: one pattern
-and three ticks, with the example name right under the pattern box - the point of
-the box is seeing the name the pattern makes as you type it.  Under them, the one
+There is very little to set, so there is no tabbed wall of options: one pattern,
+two ticks for the name and one for the shape of an unpacked asset's settings,
+with the example name right under the pattern box - the point of the box is
+seeing the name the pattern makes as you type it.  Under them, the one
 setting that reaches out of the program: whether the Author column is allowed to
 ask Auran whose account an author id is, and the button that throws those answers
 away again.
@@ -104,6 +105,19 @@ class SettingsDialog(QDialog):
         self.kuid2.setChecked(self.settings.use_kuid2)
         self.kuid2.stateChanged.connect(self._update_example)
 
+        files_group = QGroupBox("Files an unpacking writes", self)
+        files_box = QVBoxLayout(files_group)
+
+        self.config_text = QCheckBox("Convert config.chump to config.txt", self)
+        self.config_text.setChecked(self.settings.config_as_text)
+        self.config_text.setToolTip(
+            "Every unpacked asset comes with its own settings beside its files, "
+            "either as config.chump - the tags as the game stores them, which is "
+            "what the game reads back - or as config.txt, the same settings as the "
+            "text its own editing folders hold, which a person can read and edit."
+        )
+        files_box.addWidget(self.config_text)
+
         author_group = QGroupBox("Author names", self)
         author_box = QVBoxLayout(author_group)
 
@@ -134,6 +148,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(name_group)
         layout.addWidget(self.underscores)
         layout.addWidget(self.kuid2)
+        layout.addWidget(files_group)
         layout.addWidget(author_group)
         layout.addWidget(buttons)
 
@@ -203,6 +218,7 @@ class SettingsDialog(QDialog):
         self.settings.file_name_pattern = self._chosen_pattern()
         self.settings.use_underscores = self.underscores.isChecked()
         self.settings.use_kuid2 = self.kuid2.isChecked()
+        self.settings.config_as_text = self.config_text.isChecked()
         self.settings.resolve_authors = self.resolve_authors.isChecked()
         if self._clear_cache:
             self.authors.clear()

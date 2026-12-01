@@ -27,6 +27,16 @@ caller that cannot says what to do with its ``policy``.  Nothing here knows
 about windows or terminals: :func:`unpack_to` reports through ``progress`` and
 ``stop``, the same two callables :func:`~cdpexplorer.extraction.extract_to`
 uses, which is what lets the window drive it from a thread.
+
+Alongside the files goes the asset's own ``config``.  It is not one of them - a
+pack keeps an asset's settings as the container its files hang under, not as an
+entry in the ``files`` list - and a folder of loose files without it is a pile of
+meshes and textures rather than an asset, so an unpacking that takes an asset's
+files out takes its config too.  It comes out as ``config.chump``, the same tags
+in the same shape the game keeps them in on disk, or as ``config.txt`` when the
+settings ask for the text form: see :mod:`cdpexplorer.chumptext`.  A run asked
+about one file or one folder of an asset leaves it out, because the part that was
+picked out has no config of its own.
 """
 
 from __future__ import annotations
@@ -38,13 +48,17 @@ from typing import Callable
 
 from .asset import Asset
 from .chump import ChumpError, SavePolicy, asset_contents
+from .chumptext import render_bytes
 from .filenames import NameStyle, export_name
 from .lzss import LzssError, decode_blob
 
 __all__ = [
+    "CONFIG_CHUMP_NAME",
+    "CONFIG_TEXT_NAME",
     "UnpackReport",
     "UnpackRequest",
     "asset_folder",
+    "config_name",
     "in_scope",
     "inside",
     "planned_files",
@@ -53,6 +67,11 @@ __all__ = [
     "write_file",
     "write_root",
 ]
+
+#: what the asset's own settings are called when they come out as tags
+CONFIG_CHUMP_NAME = "config.chump"
+#: ... and when they come out as the text the game's editor reads
+CONFIG_TEXT_NAME = "config.txt"
 
 
 @dataclass
@@ -144,8 +163,25 @@ def write_root(request: UnpackRequest, directory: str | Path, style: NameStyle |
     return Path(directory) if request.within else asset_folder(request.asset, directory, style)
 
 
+def config_name(within: str, as_text: bool = False) -> str:
+    """The name an asset's own settings get, or nothing when this run writes none.
+
+    A run over a whole asset - an asset, a pack, the whole listing - writes the
+    asset's config beside its files, as ``config.chump`` or as ``config.txt``
+    with ``as_text``.  A run that picked one file or one folder out of the asset
+    writes no config: that part is a mesh or a texture, not an asset, and the
+    settings it came from belong to the whole asset rather than to it.
+    """
+    if within:
+        return ""
+    return CONFIG_TEXT_NAME if as_text else CONFIG_CHUMP_NAME
+
+
 def planned_files(
-    requests: list[UnpackRequest], directory: str | Path, style: NameStyle | None = None
+    requests: list[UnpackRequest],
+    directory: str | Path,
+    style: NameStyle | None = None,
+    as_text: bool = False,
 ) -> list[Path]:
     """Where every file of these requests would be written, in the order the packs list them.
 
@@ -153,15 +189,20 @@ def planned_files(
     answers without opening a pack - which is what lets the window ask about the
     files that are already there before a byte of the run has been read.  The
     names come from :func:`write_root`, which is where a run is decided about in
-    the same terms the write itself uses.
+    the same terms the write itself uses, and the asset's own settings come along
+    at the end of each asset's files, named as :func:`config_name` names them.
     """
     style = style or NameStyle()
-    return [
-        inside(write_root(request, directory, style), path)
-        for request in requests
-        for path in request.asset.contents
-        if in_scope(path, request.within)
-    ]
+    planned: list[Path] = []
+    for request in requests:
+        root = write_root(request, directory, style)
+        planned += [
+            inside(root, path) for path in request.asset.contents if in_scope(path, request.within)
+        ]
+        config = config_name(request.within, as_text)
+        if config:
+            planned.append(inside(root, config))
+    return planned
 
 
 def unpack_to(
@@ -172,12 +213,15 @@ def unpack_to(
     answers: dict[Path, SavePolicy] | None = None,
     progress: Callable[[int, int], None] | None = None,
     stop: Callable[[], bool] | None = None,
+    as_text: bool = False,
 ) -> UnpackReport:
     """Write the files of these assets into ``directory``, one folder per asset.
 
     A request that named one of an asset's files or folders writes that part as
     it stands under ``directory`` instead, without a folder named for the asset
-    above it: see :func:`write_root`.
+    above it: see :func:`write_root`.  Every whole asset also gets its settings
+    written beside its files, as ``config.chump`` or - with ``as_text`` - as the
+    text form in ``config.txt``.
 
     :param requests: what to unpack - :class:`UnpackRequest` entries, or plain
         assets, which are the same thing with nothing left out of them.
@@ -195,6 +239,8 @@ def unpack_to(
     :param stop: called before each file; when it says True the run ends early,
         with the files already written left where they are, and the report says
         so in :attr:`UnpackReport.stopped`.
+    :param as_text: write each asset's settings as ``config.txt`` rather than as
+        the ``config.chump`` the game keeps on disk.
     """
     asked_for = [request if isinstance(request, UnpackRequest) else UnpackRequest(request)
                  for request in requests]
@@ -202,12 +248,13 @@ def unpack_to(
     report = UnpackReport()
     where = Path(directory)
     answers_left = dict(answers or {})
-    total = len(planned_files(asked_for, where, style))
+    total = len(planned_files(asked_for, where, style, as_text))
     done = 0
 
     def counted(request: UnpackRequest) -> int:
         """How many files this request stands for, damaged or not."""
-        return sum(1 for path in request.asset.contents if in_scope(path, request.within))
+        files = sum(1 for path in request.asset.contents if in_scope(path, request.within))
+        return files + bool(config_name(request.within, as_text))
 
     def tick() -> None:
         nonlocal done
@@ -243,19 +290,34 @@ def unpack_to(
                 if in_scope(path, request.within)
             ]
             holds = [path for path in contents.folders if in_scope(path, request.within)]
-            if wanted or holds:
+            config = config_name(request.within, as_text)
+            if wanted or holds or config:
                 folder.mkdir(parents=True, exist_ok=True)
                 for path in holds:
                     inside(folder, path).mkdir(parents=True, exist_ok=True)
 
-            for path, blob in wanted:
-                if stop and stop():
-                    break
-                target = inside(folder, path)
+            def save(data: bytes, target: Path, describes: str) -> None:
+                """Write one thing under ``target``, minding the answer given for it."""
                 # an answer is spent on the file it was given for: a second file
                 # wanting the same name is a question nobody has answered yet,
                 # and the safe answer to that one is to keep both files
                 chosen = answers_left.pop(target, policy)
+                try:
+                    written = write_file(data, target, chosen)
+                except OSError as exc:
+                    report.problems.append(
+                        (request.asset, f"{request.asset.kuid_text}: {describes}: {exc}")
+                    )
+                    written = None
+                if written is None:
+                    report.skipped += 1
+                else:
+                    report.saved += 1
+                    report.written.append(written)
+
+            for path, blob in wanted:
+                if stop and stop():
+                    break
                 try:
                     data = decode_blob(blob) if contents.compressed else bytes(blob)
                 except LzssError as exc:
@@ -265,18 +327,23 @@ def unpack_to(
                         (request.asset, f"{request.asset.kuid_text}: {path}: {exc}")
                     )
                 else:
-                    try:
-                        written = write_file(data, target, chosen)
-                    except OSError as exc:
-                        report.problems.append(
-                            (request.asset, f"{request.asset.kuid_text}: {path}: {exc}")
-                        )
-                        written = None
-                    if written is None:
-                        report.skipped += 1
-                    else:
-                        report.saved += 1
-                        report.written.append(written)
+                    save(data, inside(folder, path), path)
+                tick()
+
+            if config:
+                if stop and stop():
+                    break
+                try:
+                    # the text form is worked out from the tags here rather than
+                    # at the read, so an asset whose tags make no sense as text
+                    # still has its files come out
+                    data = render_bytes(contents.config) if as_text else contents.config
+                except ChumpError as exc:
+                    report.problems.append(
+                        (request.asset, f"{request.asset.kuid_text}: {config}: {exc}")
+                    )
+                else:
+                    save(data, inside(folder, config), config)
                 tick()
 
     # a run that was asked to stop and still had files in front of it is a

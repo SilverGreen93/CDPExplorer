@@ -27,7 +27,10 @@ Features:
   folders, one asset or every asset opened. An asset, a pack or the whole listing
   gives a folder per asset named by the same pattern, with the folders the asset
   holds made again inside it; a folder clicked on in the tree comes across as it
-  stands, with no folder named for the asset above it
+  stands, with no folder named for the asset above it. Each asset comes with its
+  own settings beside its files - `config.chump`, the tags as the game keeps
+  them, or `config.txt` when Settings... is ticked to write the text form - since
+  a folder of meshes and textures without them is not an asset the game can load
 - Reads several packs into one listing in the background, one pack at a time,
   and says which pack it could not read and why
 - Shows a bar in the status line while packs are being read or written out, with
@@ -228,7 +231,11 @@ menu item asks for it.
   under its own name, straight in the folder you choose - no folder named for the
   asset above it, because the asset is not what was clicked on. One file asks for
   the name to write it to, starting at its own name, since a texture unpressed is
-  a `.tga` and a mesh is a `.im` and what you type is what gets written.
+  a `.tga` and a mesh is a `.im` and what you type is what gets written. The
+  asset's own settings are not one of those branches, because a pack keeps them
+  as the container its files hang under rather than as one of them; unpacking a
+  whole asset brings them out beside the files all the same, and unpacking part
+  of one does not, since a texture has no settings of its own.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the
@@ -309,7 +316,7 @@ menu item asks for it.
   runs through whichever long job is going - a folder of packs being read in, a
   run of them being written out, or their files being unpacked - and counts the
   files it is working through, which for an unpacking is the files inside the
-  assets rather than the assets themselves.
+  assets and each asset's own settings, rather than the assets themselves.
 - *Cancel*, to the right of that bar, stops either job. It is only on show while
   something is running, and it stops after the file in hand rather than in the
   middle of one: what has already been read stays on the listing, what has
@@ -327,7 +334,11 @@ menu item asks for it.
   of assets is named by the pattern; one file named by hand in the dialog keeps
   the ending it was given. The example name right under the box shows what the
   pattern makes as you type, and the two ticks (`--underscores`, `--kuid2`) sit
-  under it.
+  under it. Under them, a group for the files an unpacking writes: *Convert
+  config.chump to config.txt* picks the shape of an unpacked asset's own
+  settings. Off, they come out as `config.chump` - the tags as the game stores
+  them, which is what the game reads back; on, as `config.txt`, the text its own
+  editing folders hold, which a person can read and edit.
 - The same box holds the one setting that reaches out of the program: *Resolve
   Author IDs to account names*. With it on, the Author column asks Auran whose
   account each author id is - one id at a time, in the background, a pause
@@ -393,6 +404,7 @@ src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
 src/cdpexplorer/extraction.py  extract_to(): the one way an asset is written as a pack
 src/cdpexplorer/unpack.py      unpack_to(): the files inside an asset, as files
+src/cdpexplorer/chumptext.py   the text form of a config.chump, as the game writes it
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
 src/cdpexplorer/authors.py     local_assets.tdx: the account names behind author
                                ids, and the page that says what they are
@@ -403,9 +415,10 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                tree.py, settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         645 tests
-tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
-                               and their expected listings
+tests/                         663 tests
+tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa),
+                               their expected listings, and the config.txt the
+                               game wrote for one of them
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
 hooks/                         PyInstaller hooks
@@ -476,8 +489,19 @@ tree decoded one bit wrong would give noise - each coming out at the length its
 own header declares.  The pack and the archive of the same five assets have to
 answer with the same bytes at every path.  What an unpacking writes is then
 checked against the names the window would have asked about beforehand: the same
-files in the same folders, the asset's own folders among them, and one damaged
-file costing one line of the report rather than the asset.
+files in the same folders, the asset's own folders among them, one damaged file
+costing one line of the report rather than the asset, and each asset's settings
+among the files asked about - under `config.chump` or, when the setting is on,
+under `config.txt`.
+
+Those settings have a sample of their own: `wozek lxd2_config.txt` is the
+`config.txt` the game wrote for that same asset out of that same pack, into its
+own editing folder.  Rendering the pack's tags has to come out that file byte for
+byte, which is the only way to pin down a layout nobody wrote down - the value in
+column 40, two spaces for every level of containers, an empty container with
+nothing between its braces, and a blank line carrying its own indent over every
+container.  The rules are spelled out separately beside that one comparison, so
+a rule broken somewhere rare says which rule it broke.
 
 ## Building
 

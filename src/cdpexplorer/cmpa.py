@@ -250,7 +250,10 @@ def asset_contents_from(
         if asset.source != source:
             raise ChumpError(f"{asset.source} is not {source}")
         begin, end = _record_tag_span(data, source, asset)
-        contents.append(read_asset_contents(data, source, begin, end, asset))
+        # the record's own chump document, whose header carries the version its
+        # config is written back out with
+        document = asset.tag_offset + RECORD_HEADER_SIZE
+        contents.append(read_asset_contents(data, source, begin, end, asset, document))
     return contents
 
 

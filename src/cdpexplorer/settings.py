@@ -46,6 +46,10 @@ _DEFAULTS = {
     "file_use_underscores": False,
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
+    # write an unpacked asset's settings as the text form, ``config.txt``, rather
+    # than as the ``config.chump`` the game keeps on disk.  Off: the tags are
+    # what the game reads back, and the text is for a person editing them
+    "unpack_config_text": False,
     # ask Auran what account each author id belongs to, and remember the answers
     # in local_assets.tdx; off until the first run is asked and answers, which is
     # what turns it on the first time.  It stays off for anybody who says no, and
@@ -151,6 +155,20 @@ class Settings:
     @use_kuid2.setter
     def use_kuid2(self, value: bool) -> None:
         self.set("file_use_kuid2", bool(value))
+
+    @property
+    def config_as_text(self) -> bool:
+        """Whether an unpacking writes an asset's settings as ``config.txt``.
+
+        Unchecked, they come out as ``config.chump`` - the tags as the game
+        stores them.  Checked, they come out as the text a person can read and
+        edit, which is what the game's own editing folders hold.
+        """
+        return bool(self.get("unpack_config_text", as_=bool))
+
+    @config_as_text.setter
+    def config_as_text(self, value: bool) -> None:
+        self.set("unpack_config_text", bool(value))
 
     @property
     def resolve_authors(self) -> bool:

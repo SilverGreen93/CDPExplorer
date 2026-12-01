@@ -2051,7 +2051,8 @@ def test_unpacking_all_writes_one_folder_per_asset_with_its_files_inside(
         "kuid 5699 320014",
     ]
     assert "kuid 303030 10091/1.jpg" in files_under(tmp_path)
-    assert "55 files saved" in five_st.lbl_status.text()
+    assert "kuid 303030 10091/config.chump" in files_under(tmp_path)
+    assert "60 files saved" in five_st.lbl_status.text()
     assert five_st.progress.isHidden()
 
 
@@ -2071,20 +2072,42 @@ def test_the_hierarchy_an_asset_holds_comes_out_as_the_same_hierarchy(
     assert "kuid 393457 13/lxd2_shadow/black.tga" in written
     assert "kuid 393457 13/hamulec.tga" in written
     assert "kuid 5699 3200131/b/block2.bmp" in written
-    assert len(written) == 67
+    assert len(written) == 73, "67 files of the two packs, and one config for each of six assets"
 
 
 def test_the_progress_bar_of_an_unpacking_counts_files_not_assets(
     five_st, picks, qapp, tmp_path
 ):
-    """Fifty-five files in five assets, and the bar knows about the fifty-five."""
+    """Fifty-five files in five assets, plus the five configs, and the bar counts all of them."""
     picks.choose = [str(tmp_path)]
     five_st.unpack_all()
-    assert five_st.progress.maximum() == 55
+    assert five_st.progress.maximum() == 60
     wait_for_unpacking(five_st, qapp)
 
-    assert five_st.progress.value() == 55
-    assert five_st.lbl_status.text().startswith("55 files saved")
+    assert five_st.progress.value() == 60
+    assert five_st.lbl_status.text().startswith("60 files saved")
+
+
+def test_the_settings_decide_whether_the_config_comes_out_as_text(
+    five_st, picks, qapp, tmp_path
+):
+    """The tick in the settings box is what names an asset's settings ``config.txt``.
+
+    Off, the asset comes out the way the game keeps it: the tags of
+    ``config.chump``.  On, the same settings come out as the text its own editing
+    folders hold, and no ``config.chump`` beside it.
+    """
+    five_st.settings.config_as_text = True
+    picks.choose = [str(tmp_path)]
+    five_st.unpack_all()
+    wait_for_unpacking(five_st, qapp)
+
+    written = files_under(tmp_path)
+    assert "kuid 303030 10091/config.txt" in written
+    assert not [name for name in written if name.endswith("config.chump")]
+    assert (tmp_path / "kuid 303030 10091" / "config.txt").read_bytes().startswith(
+        b"\xef\xbb\xbf\r\nkuid "
+    )
 
 
 def test_the_naming_the_settings_ask_for_names_the_asset_folders(
@@ -2257,7 +2280,7 @@ def test_an_asset_branch_unpacks_every_file_it_carries(two_packs, picks, monkeyp
     wait_for_unpacking(two_packs, qapp)
 
     assert [path.name for path in tmp_path.iterdir()] == ["kuid 393457 13"]
-    assert len(files_under(tmp_path)) == 12
+    assert len(files_under(tmp_path)) == 13, "twelve files and the asset's config"
 
 
 def test_a_pack_branch_unpacks_every_file_of_every_asset_it_holds(
@@ -2272,7 +2295,7 @@ def test_a_pack_branch_unpacks_every_file_of_every_asset_it_holds(
     press(items, "Unpack files to...")
     wait_for_unpacking(two_packs, qapp)
 
-    assert len(files_under(tmp_path)) == 12
+    assert len(files_under(tmp_path)) == 13
     assert [path.name for path in tmp_path.iterdir()] == ["kuid 393457 13"]
 
 
@@ -2310,7 +2333,7 @@ def test_answering_no_to_an_unpacking_keeps_the_file_that_is_there(
     wait_for_unpacking(five_st, qapp)
 
     assert taken.read_bytes() == b"old bytes"
-    assert five_st.lbl_status.text().startswith("54 files saved, 1 skipped")
+    assert five_st.lbl_status.text().startswith("59 files saved, 1 skipped")
 
 
 def test_two_files_of_the_same_name_in_two_folders_are_asked_apart(
@@ -2358,7 +2381,7 @@ def test_yes_to_all_settles_every_file_of_an_unpacking(five_st, picks, qapp, tmp
     wait_for_unpacking(five_st, qapp)
 
     assert len(overwrite.asked) == 1, "Yes to All settles the second file as well"
-    assert five_st.lbl_status.text().startswith("55 files saved")
+    assert five_st.lbl_status.text().startswith("60 files saved")
 
 
 def test_cancel_at_an_unpacking_question_stops_the_whole_run(five_st, picks, tmp_path, overwrite):
@@ -3610,12 +3633,14 @@ def test_the_settings_dialog_writes_what_is_on_screen_when_OK_is_pressed(qapp):
     dialog = SettingsDialog(kept.Settings(kept.settings_file()))
     dialog.pattern.setText("$username_$build")
     dialog.underscores.setChecked(True)
+    dialog.config_text.setChecked(True)
     the_ok_button(dialog).click()
 
     assert json.loads(kept.settings_file().read_text(encoding="utf-8")) == {
         "file_name_pattern": "$username_$build",
         "file_use_underscores": True,
         "file_use_kuid2": False,
+        "unpack_config_text": True,
         "resolve_authors": False,
     }
 
