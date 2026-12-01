@@ -2173,7 +2173,7 @@ def test_a_file_of_an_asset_unpacked_by_name_goes_where_it_is_named(
     picks.choose = [str(target)]
 
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    press(items, "Unpack files to...")
+    press(items, "Unpack to...")
 
     assert target.read_bytes() == b"Primary=black.tga\r\nTile=st\r\n"
     assert [path.name for path in tmp_path.iterdir()] == ["the shadow description.txt"]
@@ -2192,7 +2192,7 @@ def test_the_name_one_file_is_offered_starts_at_the_file_that_was_clicked(
     picks.choose = [str(tmp_path / "kept.txt")]
 
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    press(items, "Unpack files to...")
+    press(items, "Unpack to...")
 
     kind, title, start, kinds = picks.asked[0]
     assert (kind, title) == ("save", "Unpack file")
@@ -2216,7 +2216,7 @@ def test_a_name_typed_over_an_existing_file_is_asked_about_and_can_be_kept(
     picks.choose = [str(taken)]
 
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    press(items, "Unpack files to...")
+    press(items, "Unpack to...")
 
     assert taken.read_bytes() == b"mine"
     assert "Left" in two_packs.lbl_status.text()
@@ -2225,18 +2225,24 @@ def test_a_name_typed_over_an_existing_file_is_asked_about_and_can_be_kept(
 def test_a_folder_of_an_asset_unpacks_only_the_files_it_holds(
     two_packs, picks, monkeypatch, qapp, tmp_path
 ):
+    """The clicked folder lands in the chosen folder, with nothing above it.
+
+    There is no folder named for the asset in the way, because the asset was not
+    what was picked out: its folder was, and that comes across as it stands.
+    """
     on_screen(two_packs, qapp)
     folder = child_named(branch(two_packs, "wozek lxd2.cdp").child(0), "lxd2_shadow")
     picks.choose = [str(tmp_path)]
 
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, folder), monkeypatch)
-    press(items, "Unpack files to...")
+    press(items, "Unpack to...")
     wait_for_unpacking(two_packs, qapp)
 
+    assert [path.name for path in tmp_path.iterdir()] == ["lxd2_shadow"]
     assert files_under(tmp_path) == [
-        "kuid 393457 13/lxd2_shadow/black.texture.txt",
-        "kuid 393457 13/lxd2_shadow/black.tga",
-        "kuid 393457 13/lxd2_shadow/lxd2_shadow.im",
+        "lxd2_shadow/black.texture.txt",
+        "lxd2_shadow/black.tga",
+        "lxd2_shadow/lxd2_shadow.im",
     ]
 
 
@@ -2818,8 +2824,9 @@ MANY = [
     "Unpack files to...",
 ]
 #: a folder or a file inside an asset is part of an asset rather than an asset of
-#: its own, so its menu holds the one thing there is to ask of it
-WITHIN = ["Unpack files to..."]
+#: its own, so its menu holds the one thing there is to ask of it - and says "to"
+#: rather than "files to", because what was clicked on is already a file or a folder
+WITHIN = ["Unpack to..."]
 
 
 def test_one_row_offers_that_asset_s_items(five_st, monkeypatch, qapp):

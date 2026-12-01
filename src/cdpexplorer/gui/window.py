@@ -339,7 +339,7 @@ class CdpWindow(QMainWindow):
             self._asset_action("Unpack &files to...", None, self._unpack_these),
         ]
         self._content_items = [
-            self._asset_action("&Unpack files to...", None, self._unpack_these),
+            self._asset_action("&Unpack to...", None, self._unpack_these),
         ]
         self._one_shown = self._fill_asset_commands(menu, self._one_items)
         self._many_shown = self._fill_asset_commands(menu, self._many_items)

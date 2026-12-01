@@ -24,8 +24,10 @@ Features:
   file name built from whichever parts of the asset you choose, and asks about a
   file that is already in the folder before replacing it
 - Unpacks the files inside the assets instead: one file, one of an asset's
-  folders, one asset or every asset opened, each asset in a folder named by the
-  same pattern, with the folders the asset holds made again inside it
+  folders, one asset or every asset opened. An asset, a pack or the whole listing
+  gives a folder per asset named by the same pattern, with the folders the asset
+  holds made again inside it; a folder clicked on in the tree comes across as it
+  stands, with no folder named for the asset above it
 - Reads several packs into one listing in the background, one pack at a time,
   and says which pack it could not read and why
 - Shows a bar in the status line while packs are being read or written out, with
@@ -222,10 +224,11 @@ menu item asks for it.
   item that is not an asset command. A kuid branch is one asset and gets that
   asset's items. The folders and files listed under a kuid are part of an asset
   rather than assets of their own, so their menu holds the one thing there is to
-  ask of them: Unpack files to... A folder brings the files it holds out into a
-  folder of the same name in the folder you choose; one file asks for the name to
-  write it to, starting at its own name, since a texture unpressed is a `.tga` and
-  a mesh is a `.im` and what you type is what gets written.
+  ask of them: Unpack to... A folder brings the files it holds out as it stands,
+  under its own name, straight in the folder you choose - no folder named for the
+  asset above it, because the asset is not what was clicked on. One file asks for
+  the name to write it to, starting at its own name, since a texture unpressed is
+  a `.tga` and a mesh is a `.im` and what you type is what gets written.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the

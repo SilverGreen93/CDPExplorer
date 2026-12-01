@@ -16,7 +16,10 @@ of is deliberately not part of that name: the same asset unpacked from a pack
 and from an archive lands in the same folder, which is what makes unpacking a
 folder full of downloads something a person can read afterwards.  Inside that
 folder the asset's own folders are made again, so an asset that keeps its meshes
-under ``lxd2_shadow`` still has them there.
+under ``lxd2_shadow`` still has them there.  A run that was asked for one of
+those folders instead - the click of a branch under a kuid - writes the folder it
+named straight into the chosen folder, with everything under it: a second layer
+named after an asset nobody picked out would just be in the way.
 
 Asking a person about a file that is already there is not one of these steps:
 a caller that can ask, asks first and hands the answers in as ``answers``, and a
@@ -48,6 +51,7 @@ __all__ = [
     "unpack_file",
     "unpack_to",
     "write_file",
+    "write_root",
 ]
 
 
@@ -122,6 +126,24 @@ def inside(folder: Path, path: str) -> Path:
     return folder.joinpath(*path.split("/"))
 
 
+def write_root(request: UnpackRequest, directory: str | Path, style: NameStyle | None = None) -> Path:
+    """The folder one request's files hang under, inside ``directory``.
+
+    A whole asset gets a folder of its own, named by the pattern the settings
+    name an extracted asset by: that is what keeps fifty unpacked assets apart in
+    one folder, and what makes the two answers - extracting an asset and unpacking
+    it - agree about where one asset's things are.
+
+    A request that named one of the asset's own files or folders gets no folder
+    of its own.  The clicked folder is the thing that was asked for, and it is
+    written as it stands, with its own name and everything under it, straight into
+    ``directory``: unpacking ``lxd2_shadow`` gives ``lxd2_shadow/black.tga`` under
+    the chosen folder rather than that folder buried inside a second layer named
+    after an asset nobody picked out.
+    """
+    return Path(directory) if request.within else asset_folder(request.asset, directory, style)
+
+
 def planned_files(
     requests: list[UnpackRequest], directory: str | Path, style: NameStyle | None = None
 ) -> list[Path]:
@@ -129,11 +151,13 @@ def planned_files(
 
     The listing already knows the name of every file inside every asset, so this
     answers without opening a pack - which is what lets the window ask about the
-    files that are already there before a byte of the run has been read.
+    files that are already there before a byte of the run has been read.  The
+    names come from :func:`write_root`, which is where a run is decided about in
+    the same terms the write itself uses.
     """
     style = style or NameStyle()
     return [
-        inside(asset_folder(request.asset, directory, style), path)
+        inside(write_root(request, directory, style), path)
         for request in requests
         for path in request.asset.contents
         if in_scope(path, request.within)
@@ -150,6 +174,10 @@ def unpack_to(
     stop: Callable[[], bool] | None = None,
 ) -> UnpackReport:
     """Write the files of these assets into ``directory``, one folder per asset.
+
+    A request that named one of an asset's files or folders writes that part as
+    it stands under ``directory`` instead, without a folder named for the asset
+    above it: see :func:`write_root`.
 
     :param requests: what to unpack - :class:`UnpackRequest` entries, or plain
         assets, which are the same thing with nothing left out of them.
@@ -208,7 +236,7 @@ def unpack_to(
         for request, contents in zip(group, found):
             if stop and stop():
                 break
-            folder = asset_folder(request.asset, where, style)
+            folder = write_root(request, where, style)
             wanted = [
                 (path, blob)
                 for path, blob in contents.files

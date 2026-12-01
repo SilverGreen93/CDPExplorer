@@ -154,13 +154,19 @@ def test_nothing_asked_for_writes_nothing(tmp_path):
 # one file, or one folder, rather than a whole asset
 # ---------------------------------------------------------------------------
 def test_only_the_folder_that_was_asked_for_is_written(tmp_path):
+    """The folder clicked on, as it stands, straight in the destination.
+
+    No folder named for the asset above it: the asset was not what was asked for,
+    and a layer of its name would only be in the way of the folder that was.
+    """
     bogey = assets_of("wozek lxd2.cdp")[0]
     report = unpack_to([UnpackRequest(bogey, "lxd2_shadow")], tmp_path)
 
+    assert [path.name for path in tmp_path.iterdir()] == ["lxd2_shadow"]
     assert written_under(tmp_path) == [
-        "kuid 393457 13/lxd2_shadow/black.texture.txt",
-        "kuid 393457 13/lxd2_shadow/black.tga",
-        "kuid 393457 13/lxd2_shadow/lxd2_shadow.im",
+        "lxd2_shadow/black.texture.txt",
+        "lxd2_shadow/black.tga",
+        "lxd2_shadow/lxd2_shadow.im",
     ]
     assert report.saved == 3
 
@@ -169,7 +175,7 @@ def test_only_the_file_that_was_asked_for_is_written(tmp_path):
     bogey = assets_of("wozek lxd2.cdp")[0]
     unpack_to([UnpackRequest(bogey, "lxd2_shadow/black.tga")], tmp_path)
 
-    assert written_under(tmp_path) == ["kuid 393457 13/lxd2_shadow/black.tga"]
+    assert written_under(tmp_path) == ["lxd2_shadow/black.tga"]
 
 
 def test_one_file_asked_for_by_name_is_written_where_it_was_named(tmp_path):
@@ -225,13 +231,16 @@ def test_a_folder_two_deep_comes_out_two_deep(tmp_path):
     chosen = read_assets(pack)
 
     whole = unpack_to(chosen, tmp_path / "whole", NameStyle(["username"]))
-    deep = unpack_to([UnpackRequest(chosen[0], "sound/voice")], tmp_path / "deep", NameStyle(["username"]))
+    deep = unpack_to(
+        [UnpackRequest(chosen[0], "sound/voice")], tmp_path / "deep", NameStyle(["username"])
+    )
 
     assert written_under(tmp_path / "whole" / "one asset") == [
         "sound/switch.txt",
         "sound/voice/cabin.txt",
     ]
-    assert written_under(tmp_path / "deep") == ["one asset/sound/voice/cabin.txt"]
+    assert written_under(tmp_path / "deep") == ["sound/voice/cabin.txt"]
+    assert [path.name for path in (tmp_path / "deep").iterdir()] == ["sound"]
     assert (whole.saved, deep.saved) == (2, 1)
 
 
