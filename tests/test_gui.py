@@ -768,14 +768,54 @@ def test_sorting_a_column_moves_the_whole_row(five_st):
     assert five_st.table.item(0, 0).text() == "<kuid:5699:3200131>"
 
 
-def test_the_short_columns_snap_to_the_text_they_hold(five_st):
-    """KUID through Region fit themselves; Era and Description do not."""
+def test_every_column_can_be_resized_by_hand(five_st):
+    """Nothing is welded to its text: any header edge drags any column."""
     header = five_st.table.horizontalHeader()
-    for name in ("KUID", "Username", "Author", "Kind", "Class", "Build", "Region"):
+    for name in ("KUID", "Username", "Author", "Kind", "Class", "Build", "Region", "Era", "Description"):
         mode = header.sectionResizeMode(COLUMNS.index(name))
-        assert mode == QHeaderView.ResizeMode.ResizeToContents, name
-    for name in ("Era", "Description"):
-        assert header.sectionResizeMode(COLUMNS.index(name)) == QHeaderView.ResizeMode.Interactive, name
+        assert mode == QHeaderView.ResizeMode.Interactive, name
+
+
+def test_a_column_a_person_moved_keeps_that_width(five_st):
+    """The widths are worked out as the listing arrives, not every time after.
+
+    A sort, a filter or a pick in the tree may hide rows and move them, but the
+    column keeps the width it was dragged to until a listing really changes.
+    """
+    column = COLUMNS.index("KUID")
+    five_st.table.setColumnWidth(column, 40)
+    five_st.table.sortItems(COLUMNS.index("Class"))
+    five_st.table.set_filter("cat")
+    assert five_st.table.columnWidth(column) == 40
+
+
+def test_a_new_listing_sizes_the_columns_again(five_st):
+    """A hand-made width is good until the next listing is filled in."""
+    column = COLUMNS.index("KUID")
+    five_st.table.setColumnWidth(column, 40)
+    five_st.table.set_assets(list(five_st.table.assets))
+    widest = max(
+        five_st.table.fontMetrics().horizontalAdvance(five_st.table.item(row, column).text())
+        for row in range(five_st.table.rowCount())
+    )
+    assert five_st.table.columnWidth(column) >= widest + 16
+
+
+def test_the_fit_looks_at_the_rows_the_filter_hides(five_st):
+    """A listing narrowed to nothing still sizes itself to everything.
+
+    Only the rows on screen are measured, so the rows a filter has tucked away
+    are shown for the measuring: otherwise the next pack would cut off what the
+    first one had to say.
+    """
+    table = five_st.table
+    column = COLUMNS.index("Kind")
+    longest = "a kind no other row mentions"
+    table.item(0, column).setText(longest)
+    table.set_filter("nothing like this anywhere")
+    assert all(table.isRowHidden(row) for row in range(table.rowCount()))
+    table.add_assets(read_assets(SAMPLES / "5kuids.cdp")[:1])
+    assert table.columnWidth(column) >= table.fontMetrics().horizontalAdvance(longest) + 16
 
 
 def test_the_author_column_fits_the_ids_it_holds(five_st):

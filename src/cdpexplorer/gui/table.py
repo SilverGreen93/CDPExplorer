@@ -45,16 +45,17 @@ __all__ = ["AssetTable"]
 _ASSET_INDEX = Qt.ItemDataRole.UserRole
 
 
-#: the extra width the auto-fit columns ask for beyond their text
+#: the extra width the snapping columns ask for beyond their text
 #:
-#: ``ResizeToContents`` sizes a column to the delegate's own size hint, but
-#: the delegate then draws with wider margins than that hint counted on, and
-#: at fractional DPI scaling (125% and up) the text lands a pixel or two past
-#: the room left and gets cut with "...".  A few spare pixels on each auto-fit
-#: column keep the whole text on screen.
+#: Qt sizes a column to the delegate's own size hint, but the delegate then
+#: draws with wider margins than that hint counted on, and at fractional DPI
+#: scaling (125% and up) the text lands a pixel or two past the room left and
+#: gets cut with "...".  A few spare pixels on each column that snaps keep the
+#: whole text on screen.
 _FIT_SLACK = 16
 
-#: which columns take that slack: the ones in ``ResizeToContents`` mode
+#: which columns take that slack, and which :meth:`AssetTable.snap_columns`
+#: sizes to their text as the listing is filled in
 _AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION)
 
 
@@ -88,12 +89,11 @@ class AssetTable(QTableWidget):
         self.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self.setAlternatingRowColors(True)
         self.horizontalHeader().setStretchLastSection(True)
-        # everything is draggable, except the short columns, which snap to the
-        # widest text they hold and keep that width as the listing changes
+        # every column can be dragged to a new width; the short ones are first
+        # sized to the text they hold, which is done when the listing is filled
+        # in - see :meth:`snap_columns`
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column in _AUTO_FIT:
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         #: every asset on screen, in the order the files listed them
         self.assets: list[Asset] = []
         #: what the box above the table is filtering by, empty when it is empty
@@ -104,13 +104,13 @@ class AssetTable(QTableWidget):
         self.file_filter = ""
 
     def sizeHintForColumn(self, column: int) -> int:
-        """The width an auto-fit column asks the header for.
+        """The width a snapping column asks for when it is sized to its text.
 
         Qt's own hint is the text plus its own margins, which the delegate's
         drawing does not quite leave room for once the display scales past
         100% - the text lands a pixel over the line and comes back "...".
-        The auto-fit columns ask for :data:`_FIT_SLACK` more; the draggable
-        ones keep Qt's answer.
+        The columns that snap ask for :data:`_FIT_SLACK` more; the ones that
+        only get a width from a drag keep Qt's answer.
         """
         hint = super().sizeHintForColumn(column)
         if hint >= 0 and column in _AUTO_FIT:
@@ -133,6 +133,9 @@ class AssetTable(QTableWidget):
         have and the visibility they were given.  Opening a fifth pack is then
         the work of the fifth pack, not of the five packs together, which is
         what keeps a folder full of packs from taking longer and longer each time.
+
+        The columns are sized to the whole listing again, so a width somebody
+        dragged to makes way for the text the new pack brought.
         """
         first = len(self.assets)
         self.assets.extend(assets)
@@ -141,6 +144,7 @@ class AssetTable(QTableWidget):
         for row in range(first, len(self.assets)):
             self._fill_row(row)
         self.setSortingEnabled(True)
+        self.snap_columns()
         self._hide_rows(first)
 
     def clear_assets(self) -> None:
@@ -156,6 +160,7 @@ class AssetTable(QTableWidget):
         for row in range(len(self.assets)):
             self._fill_row(row)
         self.setSortingEnabled(True)
+        self.snap_columns()
         self.apply_filter()
 
     def _fill_row(self, row: int) -> None:
@@ -166,6 +171,32 @@ class AssetTable(QTableWidget):
             if column:
                 item.setToolTip(value)
             self.setItem(row, column, item)
+
+    def snap_columns(self, columns: Iterable[int] = _AUTO_FIT) -> None:
+        """Size ``columns`` to the text they hold, then leave them alone.
+
+        The listing works out its own widths as it is filled in, which is the
+        moment the text - and so the widths - are known.  Afterwards every
+        column is draggable and keeps whatever width it is given: only the next
+        listing that arrives, or an Author cell that turns into a name, moves
+        one again.
+
+        Qt measures the rows that are on screen, so the rows a filter has
+        tucked away are shown for the measuring and tucked back afterwards:
+        a listing narrowed to one pack should not cut off the longer text of
+        the packs that are still open.
+        """
+        if not self.assets:
+            return  # nothing to measure, so keep the widths they have
+        hidden = [row for row in range(self.rowCount()) if self.isRowHidden(row)]
+        self.setUpdatesEnabled(False)
+        for row in hidden:
+            self.setRowHidden(row, False)
+        for column in columns:
+            self.resizeColumnToContents(column)
+        for row in hidden:
+            self.setRowHidden(row, True)
+        self.setUpdatesEnabled(True)
 
     # ------------------------------------------------------------------
     # what is selected
@@ -237,7 +268,9 @@ class AssetTable(QTableWidget):
         Row order is whatever a header click made of it, so the asset behind a row
         is the number its first cell remembers rather than the row's own number.
         A filter that reads the listing's text is applied again afterwards: the
-        text it matched was a number, and a name is a different answer.
+        text it matched was a number, and a name is a different answer.  Before
+        that filter runs the Author column is sized to what it now holds, since
+        a name is usually longer than the number it took the place of.
         """
         for row in range(self.rowCount()):
             anchor = self.item(row, COL_KUID)
@@ -247,6 +280,7 @@ class AssetTable(QTableWidget):
             asset = self.assets[anchor.data(_ASSET_INDEX)]
             cell.setText(asset.author_text)
             cell.setToolTip(asset.author_text)
+        self.snap_columns((COL_AUTHOR,))
         if self.filter_text:
             self.apply_filter()
 
