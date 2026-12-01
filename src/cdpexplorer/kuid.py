@@ -26,7 +26,9 @@ The text forms the game writes are read as-is:
     ``<kuid2:146087:27023>``           a kuid2 missing its version, which is 127
 
 and :meth:`Kuid.as_string` writes whichever of the first two the bytes call
-for, matching what the game itself prints.
+for, matching what the game itself prints.  :meth:`Kuid.as_kuid2_string`
+writes the long one whenever it is asked for - except over a negative user
+id, where those version bits are only the sign and so name the asset wrongly.
 """
 
 from __future__ import annotations
@@ -268,10 +270,23 @@ class Kuid:
 
         if wants_kuid2:
             return f"<kuid2:{user_id}:{self.content_id}:{version}>"
-        return f"<kuid:{user_id}:{self.content_id}>"
+        return self.as_kuid_string()
+
+    def as_kuid_string(self) -> str:
+        """Always the short form, ``<kuid:474195:10010>``, whatever the version says."""
+        return f"<kuid:{self.user_id}:{self.content_id}>"
 
     def as_kuid2_string(self) -> str:
-        """Always write the long form, ``<kuid2:474195:10010:0>``, version and all."""
+        """The long form, ``<kuid2:474195:10010:0>``, version and all.
+
+        A negative user id is written short after all, and that is not an
+        oversight: the seven version bits above it are the sign extension of a
+        user id that ran over out of its 24 bits, so they read as 127 - a
+        version nobody ever gave the asset, and one that would spell a kuid
+        differently from the way the game and the old tool spell it.
+        """
+        if self.user_id < 0:
+            return self.as_kuid_string()
         return f"<kuid2:{self.user_id}:{self.content_id}:{self.version}>"
 
     # ------------------------------------------------------------------

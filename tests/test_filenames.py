@@ -74,6 +74,17 @@ def test_the_kuid2_form_carries_the_version():
     assert name_of(an_asset(kuid="<kuid2:16777032:123456:13>"), plain) == "kuid2 16777032 123456 13"
 
 
+def test_a_negative_user_id_never_names_itself_kuid2():
+    """The version of a negative user id is only its sign, so it is left out."""
+    asset = an_asset(kuid="<kuid:-12468239:123>")
+    assert name_of(asset, NameStyle(["KUID"], use_kuid2=True)) == "kuid -12468239 123"
+    # the same asset read the way the game writes it, with the user id run over
+    # out of its bits, names itself the same way
+    assert name_of(an_asset(kuid="<kuid:16777400:123456>"), NameStyle(["KUID"], use_kuid2=True)) == (
+        "kuid -16777032 123456"
+    )
+
+
 def test_a_name_is_still_safe_when_the_kuid_has_to_be_written_the_long_way():
     """A user id that ran over into the version bits keeps its own file name."""
     asset = an_asset(kuid="<kuid:16777400:123456>")
@@ -114,6 +125,9 @@ def test_a_name_of_nothing_at_all_falls_back_to_the_kuid():
     """An untitled asset with only untitled parts still gets a name."""
     asset = an_asset(username="")
     assert name_of(asset, NameStyle(["username"])) == "kuid2 393457 13 0"
+    # and the fallback is the short form when the user id is negative
+    asset = an_asset(username="", kuid="<kuid:-12468239:123>")
+    assert name_of(asset, NameStyle(["username"])) == "kuid -12468239 123"
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +177,9 @@ def test_the_kuid2_choice_is_what_kuid_means_in_a_pattern():
     kuid2 = NameStyle(pattern="$kuid", use_kuid2=True)
     assert name_of(an_asset(), plain) == "kuid 393457 13"
     assert name_of(an_asset(), kuid2) == "kuid2 393457 13 0"
+    # a negative user id is spelled short in a pattern too
+    asset = an_asset(kuid="<kuid:-12468239:123>")
+    assert name_of(asset, kuid2) == "kuid -12468239 123"
 
 
 def test_a_pattern_of_text_only_names_every_asset_the_same():

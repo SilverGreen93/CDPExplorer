@@ -105,21 +105,35 @@ def test_a_version_that_does_not_fit_is_refused(version):
     "text,as_string,as_kuid2",
     [
         ("<kuid:474195:10010>", "<kuid:474195:10010>", "<kuid2:474195:10010:0>"),
-        ("<kuid:-1:100503>", "<kuid:-1:100503>", "<kuid2:-1:100503:127>"),
-        ("<kuid:-25:581>", "<kuid:-25:581>", "<kuid2:-25:581:127>"),
         ("<kuid2:132952:131304:10>", "<kuid2:132952:131304:10>", "<kuid2:132952:131304:10>"),
-        ("<kuid:16777400:123456>", "<kuid2:-16777032:123456:0>", "<kuid2:-16777032:123456:0>"),
         # a kuid2 spelled without a version is the old way of writing a version
         # of 127, not of 0
         ("<kuid2:146087:27023>", "<kuid2:146087:27023:127>", "<kuid2:146087:27023:127>"),
+        # a negative user id has no version to add: the 127 above it is only the
+        # sign, so asking for the long form says the short form after all
+        ("<kuid:-1:100503>", "<kuid:-1:100503>", "<kuid:-1:100503>"),
+        ("<kuid:-25:581>", "<kuid:-25:581>", "<kuid:-25:581>"),
+        ("<kuid:16777400:123456>", "<kuid2:-16777032:123456:0>", "<kuid:-16777032:123456>"),
     ],
 )
-def test_both_spellings_are_always_available(text, as_string, as_kuid2):
+def test_the_long_spelling_stands_down_for_a_negative_user_id(text, as_string, as_kuid2):
     kuid = Kuid(text)
     assert kuid.as_string() == as_string
     assert kuid.as_kuid2_string() == as_kuid2
     assert str(kuid) == as_string
     assert repr(kuid) == f"Kuid({as_string!r})"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("<kuid:474195:10010>", "<kuid:474195:10010>"),
+        ("<kuid2:132952:131304:10>", "<kuid:132952:131304>"),
+        ("<kuid:16777400:123456>", "<kuid:-16777032:123456>"),
+    ],
+)
+def test_the_short_spelling_ignores_the_version(text, expected):
+    assert Kuid(text).as_kuid_string() == expected
 
 
 @pytest.mark.parametrize("text", ["<kuid:224567:2943774475>", "<kuid:224567:-1351192821>"])

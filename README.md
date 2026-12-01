@@ -122,7 +122,9 @@ folder the pack is in and prints both listings on stdout.
   `build`, `username` and `(none)`, in the order given, three parts at most.
   `--underscores` joins them with `_` instead of spaces, and `--kuid2` spells
   the kuid part with its version - `kuid2 393457 13 0.cdp` where the default
-  is `kuid 393457 13.cdp`.
+  is `kuid 393457 13.cdp`. A kuid whose user id is negative stays short under
+  `--kuid2` too: the 127 sitting above a negative id is only its sign, not a
+  version the asset ever had.
 - **`--on-existing`** is what happens when that name is taken: `rename` adds a
   number (the default, and the safe one), `overwrite` replaces the file, `skip`
   leaves it alone. A terminal run has nobody to ask, so this switch is the
@@ -319,7 +321,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         477 tests
+tests/                         481 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

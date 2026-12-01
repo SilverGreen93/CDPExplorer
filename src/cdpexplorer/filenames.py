@@ -129,7 +129,9 @@ def _piece(part: str, asset: Asset, style: NameStyle) -> str:
     # The kuid, in whichever form was asked for.  Written out in angle brackets
     # and then stripped of them, this is how the old tool spelled it:
     # "<kuid:393457:13>" becomes "kuid 393457 13", and its kuid2 form gains the
-    # version, "kuid2 393457 13 0".
+    # version, "kuid2 393457 13 0".  A negative user id is the exception the
+    # kuid itself makes: it is spelled short either way, so its name stays
+    # "kuid -12468239 123" with the tick on as with it off.
     if style.use_kuid2:
         return asset.kuid.as_kuid2_string()
     return asset.kuid.as_string()
