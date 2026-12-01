@@ -842,6 +842,107 @@ def test_picking_an_asset_selects_its_row_in_the_narrowed_listing(two_packs):
 
 
 # ---------------------------------------------------------------------------
+# a double click on a row opens the tree to that asset
+# ---------------------------------------------------------------------------
+def double_click_row(window, row: int, qapp) -> None:
+    """Two clicks on one row of the listing, as a person gives them.
+
+    The press and the release go first: the listing only answers a second click
+    on a row it has already been pressed once, so a lone double-click event is
+    turned away and nothing would happen here.
+    """
+    on_screen(window, qapp)
+    at = row_point(window, row)
+    for event in (QTest.mousePress, QTest.mouseRelease, QTest.mouseDClick):
+        event(window.table.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
+    qapp.processEvents()
+
+
+def kuid_branch(window, kuid_text: str):
+    """The tree's branch of one asset's kuid, whichever file it came from."""
+    root = window.file_tree.topLevelItem(0)
+    for row in range(root.childCount()):
+        file_item = root.child(row)
+        for child_row in range(file_item.childCount()):
+            if file_item.child(child_row).text(0) == kuid_text:
+                return file_item.child(child_row)
+    raise AssertionError(f"no branch for {kuid_text}")
+
+
+def test_a_double_click_on_a_row_opens_that_asset_s_branch(five_st, qapp, picks):
+    """The tree answers what the asset holds; no name is asked for.
+
+    The row has already said which asset is meant, so the second click is not
+    a quicker way to write one out.
+    """
+    branch = kuid_branch(five_st, "<kuid:5699:3200131>")
+    assert not branch.isExpanded()
+
+    double_click_row(five_st, 1, qapp)
+
+    assert branch.isExpanded()
+    assert five_st.file_tree.currentItem() is branch
+    assert visible(branch), "every file the asset holds is in sight"
+    assert picks.asked == [], "a double click asks for nothing"
+    assert five_st.worker is None, "and starts no extraction"
+
+
+def test_a_double_click_opens_the_folders_under_the_asset_as_well(five_st, qapp):
+    """A folder shut inside the asset is opened too, not just the asset."""
+    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    bogey = kuid_branch(five_st, "<kuid:393457:13>")
+    folder = bogey.child(0)
+    assert text_of(folder) == "lxd2_shadow"
+
+    double_click_row(five_st, 5, qapp)
+
+    assert bogey.isExpanded()
+    assert folder.isExpanded()
+    assert visible(folder) == ["lxd2_shadow.im", "black.texture.txt", "black.tga"]
+
+
+def test_a_double_click_opens_the_branch_of_the_pack_the_row_came_from(two_packs, qapp):
+    """The same kuid in two packs still lands on the right branch."""
+    double_click_row(two_packs, 5, qapp)
+
+    opened = two_packs.file_tree.currentItem()
+    assert text_of(opened) == "<kuid:393457:13>"
+    assert text_of(opened.parent()) == "kuid 393457 13.cdp"
+
+
+def test_a_double_click_leaves_the_listing_as_it_was(two_packs, qapp):
+    """Picking the branch in the tree is not picking a file in the listing."""
+    double_click_row(two_packs, 0, qapp)
+
+    assert two_packs.lbl_count.text() == "6 assets."
+    assert not any(two_packs.table.isRowHidden(row) for row in range(6))
+    assert two_packs.table.current_asset().kuid_text == "<kuid:303030:10091>"
+
+
+def test_a_double_click_shows_a_branch_the_filter_had_tucked_away(five_st, qapp):
+    """The filter is put aside for the asset somebody asked to see..."""
+    five_st.tree_filter_bar.filter_field.setText("lxd2")
+    branch = kuid_branch(five_st, "<kuid:303030:10091>")
+    assert branch.isHidden()
+
+    double_click_row(five_st, 0, qapp)
+
+    assert not branch.isHidden() and branch.isExpanded()
+    assert visible(branch), "and so are the files under it"
+
+
+def test_clearing_the_filter_shuts_what_a_double_click_opened(five_st, qapp):
+    """...and only for as long as the filter stays written."""
+    five_st.tree_filter_bar.filter_field.setText("lxd2")
+    double_click_row(five_st, 0, qapp)
+    branch = kuid_branch(five_st, "<kuid:303030:10091>")
+
+    five_st.tree_filter_bar.filter_field.setText("")
+
+    assert not branch.isExpanded(), "the tree goes back to how it stood before"
+
+
+# ---------------------------------------------------------------------------
 # the clipboard
 # ---------------------------------------------------------------------------
 def test_the_kuid_list_goes_on_the_clipboard(five_st, qapp):

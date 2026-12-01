@@ -131,7 +131,9 @@ class CdpWindow(QMainWindow):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([280, 620])
         self.setCentralWidget(splitter)
-        self.table.doubleClicked.connect(lambda _: self._extract_these())
+        # a double click on a row asks what that asset holds, which is what the
+        # tree answers; it is not a quicker way to write a file out
+        self.table.doubleClicked.connect(self._reveal_in_tree)
         # the Asset menu follows the listing, because it is the menu a right
         # click shows and both should be about the same thing
         self.table.itemSelectionChanged.connect(self._refresh_asset_commands)
@@ -610,9 +612,9 @@ class CdpWindow(QMainWindow):
 
         One asset asks for the file to write it to, several for the folder to
         write them in, which is the difference between naming a destination and
-        naming a place.  A double-click on a row comes here too, and so does
-        either half of the Asset menu: which half is on show says which of the
-        two questions is being asked.
+        naming a place.  Either half of the Asset menu comes here, and the tree
+        as well: which half is on show says which of the two questions is being
+        asked.
         """
         chosen = self._asked_many()
         if not chosen:
@@ -742,6 +744,18 @@ class CdpWindow(QMainWindow):
     # ------------------------------------------------------------------
     # the small things
     # ------------------------------------------------------------------
+    def _reveal_in_tree(self, index) -> None:
+        """Double click on a row: the tree opens down to that asset.
+
+        The row has already said which asset is meant, and a second click on
+        it asks what the asset holds - which is the tree's question, not the
+        extraction dialog's.  So the branch is unfolded, its folders with it,
+        and picked out; nothing is written and no name is asked for.
+        """
+        asset = self.table.asset_at(index.row())
+        if asset is not None:
+            self.file_tree.reveal_asset(asset)
+
     def _show_file(self, source: str) -> None:
         """Narrow the listing to one pack, or to every pack when it is empty.
 

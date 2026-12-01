@@ -169,7 +169,9 @@ menu item asks for it.
   selection, and each of the three keys is written on the item of that half that
   does the same thing, so Ctrl+C copies one kuid for one row and a list of them
   for a run; the hidden half stays quiet, and the grid's own Ctrl+C for copying
-  cells is not reached. A double-click on a row is Extract as individual CDP...
+  cells is not reached. A double-click on a row opens that asset's branch in the
+  tree, its folders with it, so everything the asset holds is in sight - it
+  writes nothing and asks for no name.
 - A right click asks about whatever is under the cursor: one row gets that
   asset's items, several rows get the listing's. The tree answers at its root, at
   a file and at an asset's kuid - a file branch and the root are asked about the
@@ -189,7 +191,9 @@ menu item asks for it.
   inside an asset - narrows the listing to that one pack; picking the root
   shows every opened file again. Picking an asset's kuid also selects its
   row. The tree follows the listing - open a file or Close all and it is
-  rebuilt to match, and a pack you open after picking one is shown whole.
+  rebuilt to match, and a pack you open after picking one is shown whole. And
+  the listing answers back: double-click a row and the tree unfolds that
+  asset's branch, folders and all, with the branch picked out.
 - "Filter files:" above the tree hides the branches its text does not name -
   a file, a kuid, a folder or one file inside an asset - and opens the branch
   down to whatever it does name, so a match is never shut away. Clearing it
@@ -246,7 +250,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         357 tests
+tests/                         374 tests
 tests/test_files/              sample .cdp files and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)

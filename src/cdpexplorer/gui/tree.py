@@ -16,7 +16,9 @@ The tree follows the listing: it is rebuilt from the same assets the table
 shows whenever a file is opened or closed, so the two can never disagree.
 And a pick answers back: anything under a file - the file, a kuid, a folder,
 one texture - narrows the listing to that one pack, the root opens it back
-to every pack, and a kuid picks its row as well.
+to every pack, and a kuid picks its row as well.  The listing answers in
+kind: double-clicking a row opens the tree down to that asset, so all the
+files it holds are in sight.
 """
 
 from __future__ import annotations
@@ -196,6 +198,58 @@ class FileTree(QTreeWidget):
                     folders[prefix] = item
                 parent = item
             QTreeWidgetItem(parent, [parts[-1]])
+
+    def reveal_asset(self, asset: Asset) -> bool:
+        """Open the tree down to one asset, with everything under it in sight.
+
+        The window does this when a row of the listing is double-clicked: the
+        row has already said which asset is meant, and the tree is the place
+        that shows what the asset holds.  The branch is picked out too, so the
+        tree says which of the open files it came from.
+
+        ``"Filter files:"`` tucked the way there away?  It is opened up for the
+        reveal - somebody asked to see this asset - and the filter puts it back
+        the way it was when the box is cleared.
+        """
+        item = self._asset_branch(asset)
+        if item is None:
+            return False
+        parent = item.parent()
+        while parent is not None:
+            parent.setHidden(False)
+            parent.setExpanded(True)
+            parent = parent.parent()
+        item.setHidden(False)
+        self._unhide(item)
+        self._open_below(item)
+        self.setCurrentItem(item)
+        self.scrollToItem(item)
+        return True
+
+    def _asset_branch(self, asset: Asset) -> QTreeWidgetItem | None:
+        """The branch of one asset: its own file first, then the kuid inside it.
+
+        Two open packs can hold the same kuid, so the kuid alone would not
+        settle which branch is meant.  The tree is rebuilt from the listing, so
+        an asset on screen has a branch; an asset that is not there says so.
+        """
+        wanted = str(asset.source)
+        for row in range(self._root.childCount()):
+            file_item = self._root.child(row)
+            if str(file_item.data(0, FILE_SOURCE_ROLE) or "") != wanted:
+                continue
+            for child_row in range(file_item.childCount()):
+                child = file_item.child(child_row)
+                if str(child.data(0, ASSET_KUID_ROLE) or "") == asset.kuid_text:
+                    return child
+        return None
+
+    def _open_below(self, item: QTreeWidgetItem) -> None:
+        """``item`` and every branch under it, unfolded."""
+        if item.childCount():
+            item.setExpanded(True)
+            for row in range(item.childCount()):
+                self._open_below(item.child(row))
 
     def _clicked(self, item: QTreeWidgetItem, _column: int) -> None:
         """What a pick asks of the window: the pack to show, the asset to select.
