@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, Q
 from ..asset import (
     GRID_COLUMNS,
     Asset,
+    COL_AUTHOR,
     COL_BUILD,
     COL_CLASS,
     COL_KIND,
@@ -54,7 +55,7 @@ _ASSET_INDEX = Qt.ItemDataRole.UserRole
 _FIT_SLACK = 16
 
 #: which columns take that slack: the ones in ``ResizeToContents`` mode
-_AUTO_FIT = (COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION)
+_AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION)
 
 
 class _NameItem(QTableWidgetItem):

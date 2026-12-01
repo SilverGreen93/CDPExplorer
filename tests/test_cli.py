@@ -69,7 +69,7 @@ def test_the_plan_example_writes_all_three_outputs(tmp_path, capsys):
         "kuid 5699 320014.cdp",
     ]
     assert rows(details.read_text(encoding="utf-8"))[0] == [
-        "KUID", "Username", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename",
+        "KUID", "Username", "Author", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename",
     ]
     assert len(rows(details.read_text(encoding="utf-8"))) == 6
     assert kuids.read_text(encoding="utf-8") == (
@@ -99,7 +99,7 @@ def test_a_listing_with_no_name_of_its_own_goes_to_stdout(tmp_path, capsys):
     pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "--no-extract", "--details"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("KUID,Username,Kind")
+    assert out.startswith("KUID,Username,Author,Kind")
     assert out.count("\r\n") == 6
 
 
@@ -109,7 +109,7 @@ def test_a_switch_left_out_altogether_is_a_switch_with_no_name(tmp_path, capsys)
     pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "-q"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("KUID,Username,Kind")
+    assert out.startswith("KUID,Username,Author,Kind")
     assert "<kuid:393457:13>" in out
 
 
@@ -176,7 +176,7 @@ def test_the_asset_list_goes_to_the_file_it_was_named(capsys, tmp_path):
     assert main([str(pack), "-n", "-q", "--list", str(target)]) == 0
 
     assert target.read_text(encoding="utf-8") == "<kuid:393457:13> wozek lxd2 268\n"
-    assert capsys.readouterr().out.startswith("KUID,Username,Kind")
+    assert capsys.readouterr().out.startswith("KUID,Username,Author,Kind")
 
 
 def test_a_dash_with_the_asset_list_names_stdout(capsys, tmp_path):
@@ -191,7 +191,7 @@ def test_the_asset_list_is_not_there_until_it_is_asked_for(capsys, tmp_path):
     assert main([str(pack), "-n", "-q"]) == 0
 
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("KUID,Username,Kind")
+    assert lines[0].startswith("KUID,Username,Author,Kind")
     assert "<kuid:393457:13> wozek lxd2 268" not in lines
     assert lines[-1] == "<kuid:393457:13>"
 

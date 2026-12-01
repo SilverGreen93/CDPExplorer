@@ -11,8 +11,8 @@ small pack per asset rather than one pack for the lot.
 Features:
 
 - Lists the assets of a `.cdp`, a `.cdp2`, a loose `.chump` or a `.cmpa`
-  archive: kuid, kuid2, username, kind, class, build, region, era, description
-  and the pack they came from
+  archive: kuid, kuid2, username, author, kind, class, build, region, era,
+  description and the pack they came from
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
 - Right-click a row, an asset's branch or a whole pack for its copies, its
@@ -150,7 +150,7 @@ cdpexplorer 5kuids.cdp --name-parts username --on-existing overwrite
 
 ## GUI
 
-The window is one table: a row per asset, eight columns across the top, a
+The window is one table: a row per asset, nine columns across the top, a
 pack's assets in the order the pack holds them until a column header is clicked.
 Add packs as many times as you like - the listing grows, and the tree down the
 left says which pack each row came from. Nothing is written to disk unless a
@@ -208,8 +208,13 @@ menu item asks for it.
   rather than assets of their own, so they bring up nothing.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
-- KUID, Username, Kind, Class, Build and Region always take exactly the width
-  their widest entry needs; Era and Description you can resize by hand, and
+- The Author column, between Username and Kind, says who made the asset: the
+  user id half of its kuid with a `#` in front, so `<kuid:474195:10010>` is
+  `#474195`. Two assets by the same maker have the same author, whatever their
+  kuids and versions say. It is a column like any other, so it is on screen,
+  in the "Apply on" dropdown, in the copied rows and in a saved CSV.
+- KUID, Username, Author, Kind, Class, Build and Region always take exactly the
+  width their widest entry needs; Era and Description you can resize by hand, and
   Description soaks up whatever width is left over. The grid has no Filename
   column. `Export Asset details...` and `Copy Asset details` add one when the
   rows they were given came from more than one pack, and leave it out when they
@@ -250,7 +255,7 @@ menu item asks for it.
   says what you type, and it acts on every keystroke - nothing to apply,
   nothing to re-run. An X inside the box empties it and brings the whole
   listing back. "Apply on" picks where the text is looked for: any one of the
-  eight columns, or (the default) all of them at once. The filter is
+  nine columns, or (the default) all of them at once. The filter is
   case-insensitive, and a newly opened file's rows fall under whatever filter
   is already written.
 - The status line says what was read and what could not be; the corner shows
@@ -307,8 +312,8 @@ src/cdpexplorer/chump.py       the .cdp, .cdp2 and .chump reader and writer:
                                read_assets, write_asset
 src/cdpexplorer/cmpa.py        the .cmpa archive: a chump document per asset,
                                read with chump.py's tag reader
-src/cdpexplorer/asset.py       Asset: the tags a row shows; nine columns
-                               for a CSV, eight for the grid
+src/cdpexplorer/asset.py       Asset: the tags a row shows; ten columns
+                               for a CSV, nine for the grid
 src/cdpexplorer/kuid.py        kuid: the 8 bytes, and the <kuid>/<kuid2> spellings
 src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
@@ -321,7 +326,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         481 tests
+tests/                         488 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst

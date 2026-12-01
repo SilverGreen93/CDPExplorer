@@ -43,10 +43,10 @@ def detail_rows_text(assets: list[Asset], header: bool) -> str:
     """The assets as CSV rows, with the Filename column when packs are mixed.
 
     This is what the window's "Asset details" copies and saves.  Rows that all
-    came from one pack need the grid's eight columns and no more - a ninth
-    saying which pack they came from would say the same thing on every line -
-    while rows spread over more than one pack do need it, because there the
-    question it answers has more than one answer.
+    came from one pack need the grid's columns and no more - one more naming
+    the pack would say the same thing on every line - while rows spread over
+    more than one pack do need it, because there the question it answers has
+    more than one answer.
 
     ``header`` writes the column names above the rows, which a saved file wants
     and a clipboard paste next to the grid does not.

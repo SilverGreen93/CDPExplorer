@@ -23,6 +23,7 @@ __all__ = [
     "DEFAULT_TRAINS_BUILD",
     "COL_KUID",
     "COL_USERNAME",
+    "COL_AUTHOR",
     "COL_KIND",
     "COL_CLASS",
     "COL_BUILD",
@@ -88,11 +89,24 @@ class Asset:
         """The kuid as the listing shows it: ``<kuid:...>`` or ``<kuid2:...>``."""
         return self.kuid.as_string()
 
+    @property
+    def author_text(self) -> str:
+        """Who made the asset, written the way a kuid says it: ``#474195``.
+
+        The author of an asset is the user id half of its kuid, so an asset
+        made by the same person as another shares that column with it, and a
+        kuid2 whose version says nothing new still names the same author.  The
+        ``#`` in front is what marks the number out as somebody's id rather
+        than the id of the asset.
+        """
+        return f"#{self.kuid.user_id}"
+
     def row(self) -> list[str]:
         """The asset as one listing row, in column order."""
         return [
             self.kuid_text,
             self.username,
+            self.author_text,
             self.kind,
             self.category_class,
             self.trainz_build_text,
@@ -108,10 +122,10 @@ class Asset:
 
 
 #: the columns a listing has, in order
-COLUMNS = ("KUID", "Username", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename")
+COLUMNS = ("KUID", "Username", "Author", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename")
 
-#: the columns a row is read back by, named as the old tool named them
-COL_KUID, COL_USERNAME, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION, COL_ERA, COL_DESCRIPTION, COL_FILENAME = range(len(COLUMNS))
+#: the columns a row is read back by, in the order of the column names above
+COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD, COL_REGION, COL_ERA, COL_DESCRIPTION, COL_FILENAME = range(len(COLUMNS))
 
 #: the columns the window's grid has: the listing without Filename, because
 #: the file tree down the left already says which pack an asset came from

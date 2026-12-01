@@ -3,7 +3,7 @@
 An asset is mostly a bag of tags, so what is worth testing is what the bag
 decides on its own: how a build tag of any shape becomes the one decimal the
 listing shows, what the defaults are when a tag is missing, and that a row is
-always the same nine columns in the same order.
+always the same ten columns in the same order.
 """
 
 from __future__ import annotations
@@ -15,10 +15,14 @@ import pytest
 from cdpexplorer.asset import (
     COLUMNS,
     DEFAULT_TRAINS_BUILD,
+    GRID_COLUMNS,
     Asset,
+    COL_AUTHOR,
     COL_BUILD,
     COL_FILENAME,
+    COL_KIND,
     COL_KUID,
+    COL_USERNAME,
 )
 from cdpexplorer.kuid import Kuid
 
@@ -82,6 +86,7 @@ def test_a_row_is_the_columns_in_order():
     assert asset.row() == [
         "<kuid:474195:10010>",
         "a signal box",
+        "#474195",
         "scenery",
         "BH",
         "1.3",
@@ -91,6 +96,36 @@ def test_a_row_is_the_columns_in_order():
         "somewhere.cdp",
     ]
     assert len(COLUMNS) == len(asset.row())
+
+
+@pytest.mark.parametrize(
+    "text,author",
+    [
+        ("<kuid:474195:10010>", "#474195"),
+        ("<kuid2:132952:131304:10>", "#132952"),
+        ("<kuid:-1:100503>", "#-1"),
+        ("<kuid:16777400:123456>", "#-16777032"),
+    ],
+)
+def test_the_author_is_the_user_id_half_of_the_kuid(text, author):
+    """Two assets by the same maker share the column, whatever their kuids say."""
+    asset = an_asset(kuid=Kuid(text))
+    assert asset.author_text == author
+    assert asset.row()[COL_AUTHOR] == author
+
+
+def test_the_author_column_sits_between_the_username_and_the_kind():
+    """Who made the asset is asked next to what it is called, not among its tags."""
+    assert COLUMNS[1:4] == ("Username", "Author", "Kind")
+    assert COL_AUTHOR == COL_USERNAME + 1
+    assert COL_KIND == COL_AUTHOR + 1
+
+
+def test_the_grid_shows_the_author_too():
+    """The grid drops Filename and keeps everything else, Author included."""
+    row = an_asset().grid_row()
+    assert len(row) == len(GRID_COLUMNS)
+    assert row[COL_AUTHOR] == "#474195"
 
 
 def test_the_kuid_column_shows_whichever_spelling_the_kuid_would_use():

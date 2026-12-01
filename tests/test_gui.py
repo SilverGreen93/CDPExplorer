@@ -54,7 +54,17 @@ from PyQt6.QtWidgets import (  # noqa: E402
 from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import extraction as extraction_module  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
-from cdpexplorer.asset import COLUMNS, COL_ERA, GRID_COLUMNS  # noqa: E402
+from cdpexplorer.asset import (  # noqa: E402
+    COLUMNS,
+    COL_AUTHOR,
+    COL_BUILD,
+    COL_DESCRIPTION,
+    COL_ERA,
+    COL_KIND,
+    COL_KUID,
+    COL_USERNAME,
+    GRID_COLUMNS,
+)
 from cdpexplorer.chump import extract_assets, read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
 from cdpexplorer.gui import open as reader_module  # noqa: E402
@@ -266,9 +276,10 @@ def test_opening_a_pack_lists_every_asset_it_holds(five_st):
 
 
 def test_the_columns_hold_what_the_pack_says(five_st):
-    assert five_st.table.item(0, 0).text() == "<kuid:303030:10091>"
-    assert five_st.table.item(0, 1).text() == "Al_trava_1"
-    assert five_st.table.item(0, 2).text() == "scenery"
+    assert five_st.table.item(0, COL_KUID).text() == "<kuid:303030:10091>"
+    assert five_st.table.item(0, COL_USERNAME).text() == "Al_trava_1"
+    assert five_st.table.item(0, COL_AUTHOR).text() == "#303030"
+    assert five_st.table.item(0, COL_KIND).text() == "scenery"
     assert five_st.table.item(0, COL_ERA).text() == "1950s"
 
 
@@ -475,17 +486,18 @@ def test_a_pack_named_cdp2_lists_what_it_holds(named_cdp2):
 
 def test_a_pack_named_cdp2_fills_the_columns_the_way_a_pack_does(named_cdp2):
     """The tags behind the columns are the same tags, whatever the ending is."""
-    row = [named_cdp2.table.item(1, column).text() for column in range(7)]
+    row = [named_cdp2.table.item(1, column).text() for column in range(len(GRID_COLUMNS) - 1)]
     assert row == [
         "<kuid:330374:1143>",
         "Sig AS mechanical shunting disc single elevated RH",
+        "#330374",
         "mosignal",
         "WA",
         "2.8",
         "uk",
         "",
     ]
-    assert named_cdp2.table.item(1, 7).text().startswith("A mechanical shunting disc signal")
+    assert named_cdp2.table.item(1, COL_DESCRIPTION).text().startswith("A mechanical shunting disc signal")
 
 
 def test_the_tree_holds_a_pack_named_cdp2_as_one_branch(named_cdp2):
@@ -590,11 +602,12 @@ def test_an_archive_lists_its_assets_in_its_own_order(named_cmpa):
 
 def test_an_archive_fills_the_columns_the_way_a_pack_does(named_cmpa):
     """The tags behind the columns are the same tags, however they were packaged."""
-    row = [named_cmpa.table.item(4, column).text() for column in range(8)]
+    row = [named_cmpa.table.item(4, column).text() for column in range(len(GRID_COLUMNS))]
 
     assert row == [
         "<kuid:5699:223000>",
         "1w ancor",
+        "#5699",
         "track",
         "WX",
         "1.3",
@@ -749,11 +762,21 @@ def test_sorting_a_column_moves_the_whole_row(five_st):
 def test_the_short_columns_snap_to_the_text_they_hold(five_st):
     """KUID through Region fit themselves; Era and Description do not."""
     header = five_st.table.horizontalHeader()
-    for name in ("KUID", "Username", "Kind", "Class", "Build", "Region"):
+    for name in ("KUID", "Username", "Author", "Kind", "Class", "Build", "Region"):
         mode = header.sectionResizeMode(COLUMNS.index(name))
         assert mode == QHeaderView.ResizeMode.ResizeToContents, name
     for name in ("Era", "Description"):
         assert header.sectionResizeMode(COLUMNS.index(name)) == QHeaderView.ResizeMode.Interactive, name
+
+
+def test_the_author_column_fits_the_ids_it_holds(five_st):
+    """Two authors in the sample, and the column is as wide as the wider one."""
+    column = COLUMNS.index("Author")
+    widest = max(
+        five_st.table.fontMetrics().horizontalAdvance(five_st.table.item(row, column).text())
+        for row in range(five_st.table.rowCount())
+    )
+    assert five_st.table.columnWidth(column) >= widest + 16
 
 
 def test_an_auto_fit_column_grows_for_the_text_it_holds(five_st):
@@ -783,8 +806,8 @@ def test_a_sorted_row_still_knows_which_asset_it_shows(five_st):
 
 
 def test_sorting_the_build_column_sorts_as_the_text_on_screen(five_st):
-    five_st.table.sortItems(4)
-    builds = [five_st.table.item(row, 4).text() for row in range(five_st.table.rowCount())]
+    five_st.table.sortItems(COL_BUILD)
+    builds = [five_st.table.item(row, COL_BUILD).text() for row in range(five_st.table.rowCount())]
     assert builds == ["1.0", "1.0", "1.3", "1.3", "1.3"]
 
 
@@ -1336,7 +1359,7 @@ def test_one_asset_can_be_copied_on_its_own(five_st, qapp):
     assert qapp.clipboard().text() == "<kuid:303030:10091> Al_trava_1"
 
     five_st._copy_rows()
-    assert qapp.clipboard().text().startswith("<kuid:303030:10091>,Al_trava_1,scenery,")
+    assert qapp.clipboard().text().startswith("<kuid:303030:10091>,Al_trava_1,#303030,scenery,")
 
 
 def test_copying_with_nothing_selected_says_so(five_st, qapp):
@@ -1360,7 +1383,7 @@ def test_the_listing_is_written_to_the_name_the_dialog_gave(five_st, picks, tmp_
     five_st.export_all_details()
 
     written = target.read_bytes().decode("utf-8")
-    assert written.startswith("KUID,Username,Kind")
+    assert written.startswith("KUID,Username,Author,Kind")
     assert written.count("\r\n") == 6
     assert "<kuid:303030:10091>" in written
 

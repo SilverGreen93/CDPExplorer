@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from cdpexplorer.asset import COL_FILENAME, COLUMNS, GRID_COLUMNS
+from cdpexplorer.asset import COL_DESCRIPTION, COL_FILENAME, COLUMNS, GRID_COLUMNS
 from cdpexplorer.chump import (
     CHUMP_MAGIC,
     HEADER_SIZE,
@@ -236,7 +236,7 @@ def test_a_listing_is_written_the_way_a_spreadsheet_wants_it():
     crowded = read_assets(sample("5kuids"))[0]
     crowded.description = "one, two or three"
     quoted = rows_of(csv_text([crowded]))[-1]
-    assert quoted[7] == "one, two or three"
+    assert quoted[COL_DESCRIPTION] == "one, two or three"
 
 
 def test_the_listing_keeps_the_path_it_was_given():
