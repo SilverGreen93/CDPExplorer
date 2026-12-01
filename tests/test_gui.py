@@ -54,6 +54,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
 from cdpexplorer import __version__  # noqa: E402
 from cdpexplorer import authors as name_cache  # noqa: E402
 from cdpexplorer import extraction as extraction_module  # noqa: E402
+from cdpexplorer import recent as recent_store  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
 from cdpexplorer.asset import (  # noqa: E402
     COLUMNS,
@@ -100,14 +101,17 @@ def qapp():
 def settings_folder(monkeypatch, tmp_path_factory):
     """The folder the program keeps its own files in, moved to a scratch folder.
 
-    Two things come with it.  The box a first run asks about the author names is
+    Three things come with it.  The box a first run asks about the author names is
     switched off: a box that waits for a button waits forever in a test run, and
     the tests about that box put the window's own question back.  And the author
     lookup is closed, so that no test that opens a pack asks Auran anything - the
-    tests about names answer the page from a dict instead.
+    tests about names answer the page from a dict instead.  The list of packs
+    opened lately goes in that same scratch folder, so a test run does not leave
+    its sample packs in somebody's real ``recent.json``.
     """
     folder = tmp_path_factory.mktemp("settings")
     monkeypatch.setattr(kept, "config_dir", lambda: folder)
+    monkeypatch.setattr(recent_store, "config_dir", lambda: folder)
     monkeypatch.setattr(CdpWindow, "_ask_about_author_names", lambda win: None)
     monkeypatch.setitem(kept._DEFAULTS, "resolve_authors", False)
     return folder
@@ -250,6 +254,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
 
     assert menu_entries(window, "File") == [
         "Open file...",
+        "Recent files",
         "Close all",
         "---",
         "Export KUID list...",
@@ -271,6 +276,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
 
     assert menu_shortcuts(window, "File") == {
         "Open file...": "Ctrl+O",
+        "Recent files": "",
         "Close all": "Ctrl+W",
         "Export KUID list...": "",
         "Export Asset list...": "",
@@ -480,6 +486,154 @@ def test_close_all_empties_the_listing(five_st):
     five_st.close_all()
     assert five_st.table.rowCount() == 0
     assert five_st.lbl_count.text() == "0 assets."
+
+
+# ---------------------------------------------------------------------------
+# the packs opened lately
+# ---------------------------------------------------------------------------
+def recent_actions(window):
+    """The Recent files submenu's items, separators dropped: the packs, then the clearing."""
+    submenu = next(
+        action.menu()
+        for action in window_menu(window, "File").actions()
+        if action.menu() is not None
+    )
+    return [action for action in submenu.actions() if not action.isSeparator()]
+
+
+def recent_labels(window) -> list[str]:
+    """What the Recent files menu says, in the order it says it."""
+    return labels(recent_actions(window))
+
+
+def test_a_pack_opened_lands_in_the_recent_files_menu(five_st):
+    assert recent_labels(five_st) == ["5kuids.cdp", "Clear list"]
+
+
+def test_the_packs_opened_lately_are_listed_newest_first(window):
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+    window.open_paths([str(SAMPLES / "wozek lxd2.cdp")])
+    wait_for_open(window)
+
+    assert recent_labels(window) == ["wozek lxd2.cdp", "5kuids.cdp", "Clear list"]
+
+
+def test_a_pack_opened_twice_is_offered_once(window):
+    """The menu is a record of which packs, not of how often they were opened."""
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+
+    assert window.table.rowCount() == 10, "the listing does list it twice, as opening it always did"
+    assert recent_labels(window) == ["5kuids.cdp", "Clear list"]
+
+
+def test_choosing_a_recent_pack_opens_it(window):
+    """The menu saves the finding, and the opening is the ordinary one."""
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+    window.close_all()
+    assert window.table.rowCount() == 0
+
+    recent_actions(window)[0].trigger()
+    wait_for_open(window)
+
+    assert window.table.rowCount() == 5
+    assert window.lbl_status.text() == "5 assets from 5kuids.cdp."
+
+
+def test_the_recent_menu_is_rewritten_as_it_opens(window):
+    """A pack opened by any route is there the next time the menu is opened."""
+    window.recent.remember(SAMPLES / "sig_shunt.cdp2")
+    assert recent_labels(window) == ["Clear list"], "not written into the menu until it opens"
+
+    window.recent_menu.aboutToShow.emit()
+    assert recent_labels(window) == ["sig_shunt.cdp2", "Clear list"]
+
+
+def test_a_pack_that_has_gone_is_listed_but_cannot_be_chosen(window, tmp_path):
+    """It may be on a drive that is away, so the name stays and the promise goes."""
+    gone = tmp_path / "yesterday.cdp"
+    window.recent.remember(gone)
+    window.fill_recent_menu()
+
+    action = recent_actions(window)[0]
+    assert action.text() == "yesterday.cdp"
+    assert not action.isEnabled()
+    assert str(gone.resolve()) == action.toolTip()
+
+
+def test_two_packs_of_the_one_name_are_offered_by_their_whole_names(window, tmp_path):
+    """``copy.cdp`` twice over is two entries nobody can tell apart."""
+    first = tmp_path / "here" / "copy.cdp"
+    other = tmp_path / "there" / "copy.cdp"
+    for one in (first, other):
+        one.parent.mkdir(parents=True)
+        one.write_bytes(b"ACS$")
+    window.recent.remember_all([first, other])
+    window.fill_recent_menu()
+
+    assert recent_labels(window)[:2] == [str(first.resolve()), str(other.resolve())]
+
+
+def test_a_pack_that_could_not_be_read_is_not_offered_again(window, tmp_path):
+    """A file that never opened is not something to offer somebody back."""
+    broken = tmp_path / "not-a-pack.cdp"
+    broken.write_text("this is not a pack", encoding="utf-8")
+    window.open_paths([str(broken)])
+    wait_for_open(window)
+
+    assert window.recent.paths() == []
+    assert recent_labels(window) == ["Clear list"]
+
+
+def test_only_ten_names_are_offered(window, tmp_path):
+    for number in range(recent_store.LIMIT + 3):
+        pack = tmp_path / f"pack{number}.cdp"
+        pack.write_bytes(b"ACS$")
+        window.recent.remember(pack)
+    window.fill_recent_menu()
+
+    assert len(recent_actions(window)) == recent_store.LIMIT + 1, "ten names and the clearing"
+
+
+def test_clearing_the_list_forgets_the_packs_opened(five_st):
+    five_st.clear_recent()
+
+    assert labels(recent_actions(five_st)) == ["Clear list"]
+    assert not recent_actions(five_st)[0].isEnabled(), "nothing to clear, so nothing to click"
+    assert five_st.lbl_status.text().startswith("Cleared the list of recent files")
+    assert json.loads(recent_store.recent_file().read_text(encoding="utf-8")) == []
+
+
+def test_the_recent_list_outlives_the_window(window, qapp):
+    """The next window offers the packs this one opened, from the settings folder."""
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+
+    second = CdpWindow()
+    try:
+        assert recent_labels(second) == ["5kuids.cdp", "Clear list"]
+    finally:
+        second.close()
+
+
+def test_a_recent_list_that_cannot_be_read_is_said_and_the_window_carries_on(
+    settings_folder, qapp
+):
+    """The list is a convenience: a list that is no good costs a line, not a pack."""
+    (settings_folder / "recent.json").write_text("{ not json", encoding="utf-8")
+    win = CdpWindow()
+    try:
+        assert "could not read" in win.lbl_status.text()
+        win.open_paths([str(SAMPLES / "5kuids.cdp")])
+        wait_for_open(win)
+        assert win.table.rowCount() == 5
+        assert "5kuids.cdp" in recent_labels(win)
+    finally:
+        win.close()
 
 
 # ---------------------------------------------------------------------------

@@ -9,7 +9,10 @@ opening a file never asks for confirmation, extracting always says where the
 files went.
 
 Files are read as they are dropped or added, and the listing grows; "Close all"
-empties it.  Nothing is written anywhere without being asked for.
+empties it.  Nothing is written anywhere without being asked for - the one
+exception being the names of the files opened lately, which File > Recent files
+offers back and ``recent.json`` beside the settings keeps so a pack does not
+have to be hunted for a second time.
 
 Two things take long enough to be worth watching rather than waiting for: reading
 a folder of packs, and writing a run of them back out.  Both are done on a thread
@@ -61,6 +64,7 @@ from ..chump import (
 )
 from ..filenames import NameStyle, export_name
 from ..lzss import LzssError
+from ..recent import RecentFiles
 from ..settings import Settings
 from ..unpack import UnpackRequest, planned_files, unpack_file
 from .about import ABOUT_TITLE, about_html
@@ -147,6 +151,13 @@ class CdpWindow(QMainWindow):
 
         self.settings = Settings()
 
+        #: which packs were opened last, newest first, in a file of its own beside
+        #: the settings: File > Recent files reads it and an opening writes it
+        self.recent = RecentFiles()
+
+        #: the list is written as it is opened, so the window holds on to the menu
+        self.recent_menu = None
+
         #: the account names learned for author ids, in a file of its own beside
         #: the settings
         self.authors = AuthorCache()
@@ -227,6 +238,9 @@ class CdpWindow(QMainWindow):
         #: the last file they came from, which is what its last line says
         self._read_assets = 0
         self._read_last = ""
+        #: and which files it got through, which are the ones the Recent files
+        #: menu learns about when the run is through
+        self._read_paths: list[Path] = []
         self._build_menus()
         self._refresh_asset_commands()
         self._build_status_bar()
@@ -234,6 +248,10 @@ class CdpWindow(QMainWindow):
 
         if self.settings.broken:
             self.status_message(self.settings.broken)
+        elif self.recent.broken:
+            # the list of packs opened lately is a convenience, so a list that
+            # cannot be read is a line in the status bar and nothing more
+            self.status_message(self.recent.broken)
         else:
             self.status_message("Add a CDP file, or drop one here.")
 
@@ -250,6 +268,8 @@ class CdpWindow(QMainWindow):
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         self._add(file_menu, "&Open file...", QKeySequence.StandardKey.Open, self.add_files)
+        # the packs opened lately, so a person does not have to find them again
+        self._recent_menu(file_menu)
         self._add(file_menu, "&Close all", "Ctrl+W", self.close_all)
         file_menu.addSeparator()
         # everything below the line is asked about the opened packs as a whole -
@@ -286,6 +306,18 @@ class CdpWindow(QMainWindow):
         action.triggered.connect(slot)
         menu.addAction(action)
         return action
+
+    def _recent_menu(self, file_menu) -> None:
+        """The File menu's Recent files submenu: the packs opened lately, and a way to forget them.
+
+        The names change as packs are opened, so the submenu is written out when
+        one is opened and again as the menu opens; with ten names at most there is
+        nothing to gain by being cleverer.  The window keeps hold of the menu
+        because it is the window that rewrites it.
+        """
+        self.recent_menu = file_menu.addMenu("Recent &files")
+        self.recent_menu.aboutToShow.connect(self.fill_recent_menu)
+        self.fill_recent_menu()
 
     # ------------------------------------------------------------------
     # the asset commands, shared by the Asset menu and a right click
@@ -571,6 +603,7 @@ class CdpWindow(QMainWindow):
         self._refused = []
         self._read_assets = 0
         self._read_last = ""
+        self._read_paths = []
         self.worker = worker = OpenWorker(paths)
         worker.progressed.connect(self._read_progress)
         worker.file_read.connect(self._file_read)
@@ -601,6 +634,7 @@ class CdpWindow(QMainWindow):
         self._refresh_asset_commands()
         self._read_assets += len(assets)
         self._read_last = Path(path).name
+        self._read_paths.append(Path(path))
         self.status_message(f"{len(assets)} assets from {self._read_last}.")
 
     def _file_refused(self, path: str, message: str) -> None:
@@ -633,6 +667,9 @@ class CdpWindow(QMainWindow):
                 line += f"; {refused} could not be read: {self._refused_names(refused)}"
             line += "."
         self.status_message(line)
+        # the files that came through are the ones worth offering again; the ones
+        # the run could not read are not, however much they were asked for
+        self.remember_opened(self._read_paths)
         if self._refused:
             self._warn_lines("Some files could not be read:", [why for _, why in self._refused])
             self._refused = []
@@ -646,6 +683,80 @@ class CdpWindow(QMainWindow):
         if refused > 3:
             names += f" and {refused - 3} more"
         return names
+
+    # ------------------------------------------------------------------
+    # the packs opened lately
+    # ------------------------------------------------------------------
+    def remember_opened(self, paths: list[Path]) -> None:
+        """Note that these packs were opened, so the File menu can offer them again.
+
+        Only a pack that came through is listed, which is why this waits until a
+        reading run is through: a file that could not be read is not something a
+        person will want offered back to them.  Should the list itself refuse to
+        be written, that goes in the status bar - it is no reason to lose the
+        listing that is on screen.
+        """
+        if not paths:
+            return
+        self.recent.remember_all(paths)
+        self.fill_recent_menu()
+        if self.recent.broken:
+            self.status_message(self.recent.broken)
+
+    def open_recent(self, path: Path) -> None:
+        """File > Recent files: open one of the packs opened lately.
+
+        This is the Open item with the finding done for you: the pack is read the
+        same way, added to what is already listed rather than replacing it, and a
+        run that is already going refuses it with the same line the Open item
+        gets.
+        """
+        self.open_paths([str(path)])
+
+    def fill_recent_menu(self) -> None:
+        """Rewrite the Recent files menu: the names, then the way to forget them.
+
+        Written out whenever a pack is opened and again whenever the menu is about
+        to be shown; with ten names at most there is nothing to gain by being
+        cleverer.  A pack that has gone missing since it was opened stays listed -
+        it may be on a drive that is away, and come back - but it is greyed out
+        rather than promise something that will fail.  Two packs of the same name
+        are written out in full, because ``config.cdp`` standing twice in a menu
+        is two entries nobody can tell apart.
+
+        The old items are set aside for the event loop to delete rather than
+        deleted here.  Choosing a name out of this menu comes back through this
+        method, so clearing the menu outright would take the very item away from
+        under Qt while it is still working out which item was chosen.
+        """
+        menu = self.recent_menu
+        if menu is None:
+            return
+        for action in menu.actions():
+            menu.removeAction(action)
+            action.deleteLater()
+
+        listed = self.recent.paths()
+        names = [one.name for one in listed]
+        shared = {name for name in names if names.count(name) > 1}
+        for path in listed:
+            action = menu.addAction(str(path) if path.name in shared else path.name)
+            action.setEnabled(path.is_file())
+            action.setToolTip(str(path))
+            action.triggered.connect(lambda _checked=False, one=path: self.open_recent(one))
+        if listed:
+            menu.addSeparator()
+        clear = menu.addAction("&Clear list")
+        clear.setEnabled(bool(listed))
+        clear.triggered.connect(self.clear_recent)
+
+    def clear_recent(self) -> None:
+        """File > Recent files > Clear list: forget which packs were opened."""
+        self.recent.clear()
+        self.fill_recent_menu()
+        self.status_message("Cleared the list of recent files.")
+        if self.recent.broken:
+            self.status_message(self.recent.broken)
 
     def close_all(self) -> None:
         """Empty the listing."""

@@ -168,9 +168,12 @@ The window is one table: a row per asset, nine columns across the top, a
 pack's assets in the order the pack holds them until a column header is clicked.
 Add packs as many times as you like - the listing grows, and the tree down the
 left says which pack each row came from. Nothing is written to disk unless a
-menu item asks for it.
+menu item asks for it; the one thing remembered without being asked is which
+packs were opened lately, in `recent.json` beside the settings, so the File menu
+can offer them back.
 
-- **File**: Open file... (Ctrl+O), Close all (Ctrl+W); below a line, Export
+- **File**: Open file... (Ctrl+O), Recent files - the packs opened lately, newest
+  first, with *Clear list* under them; Close all (Ctrl+W). Below a line, Export
   KUID list..., Export Asset list... and Export Asset details... (Ctrl+E); below
   another line, Extract as individual CDPs... (Ctrl+X) - every asset on the
   listing, one file each, into a folder you name - and Unpack all files to...
@@ -187,7 +190,13 @@ menu item asks for it.
   command line is read before the window even appears, which is what "Open with
   CDP Explorer" does. An archive opens as one branch of the tree, and its assets
   come in the order the archive holds them in its records, which need not be the
-  order the same assets sit in a pack.
+  order the same assets sit in a pack. Recent files holds the last ten packs
+  opened, newest first, a pack opened twice named once, and *Clear list* under
+  them; choosing a name reads that pack exactly as Open file... would, added to
+  what is already listed. A pack that has gone missing - a drive that is away, a
+  download that was tidied up - stays listed but greyed out, rather than promise
+  something that will fail, and two packs of one name are written out in full,
+  because `copy.cdp` twice over is two entries nobody can tell apart.
 - **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
   details - the whole listing again, in the three shapes the Assets menu copies
   it in: one run of kuids, one line per asset, or CSV rows in the grid's
@@ -389,6 +398,14 @@ the record stream Trainz uses for the same table; what is in it, and how it is
 laid out, is written down in [tdx-format.md](tdx-format.md). Clearing the cache
 in Settings... deletes the file.
 
+And beside both, in `%APPDATA%\CDPExplorer\recent.json`, the packs the window was
+last asked to open - ten names at most, newest first, which is what File > Recent
+files reads. It is a file of its own rather than a key in `settings.json` because
+it changes every time a pack is opened while the settings are settled once and
+read a thousand times; it is written by the window only, so a terminal run leaves
+it alone. A list that cannot be read or written costs a line in the status bar
+and nothing else: the list is a convenience, never a reason a pack will not open.
+
 ## Project layout
 
 ```
@@ -406,6 +423,7 @@ src/cdpexplorer/extraction.py  extract_to(): the one way an asset is written as 
 src/cdpexplorer/unpack.py      unpack_to(): the files inside an asset, as files
 src/cdpexplorer/chumptext.py   the text form of a config.chump, as the game writes it
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
+src/cdpexplorer/recent.py      recent.json: the packs opened lately, for the menu
 src/cdpexplorer/authors.py     local_assets.tdx: the account names behind author
                                ids, and the page that says what they are
 src/cdpexplorer/paths.py       where that folder is, per system
@@ -415,7 +433,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                tree.py, settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         663 tests
+tests/                         696 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa),
                                their expected listings, and the config.txt the
                                game wrote for one of them
@@ -479,8 +497,9 @@ half written, the size field lying - are written out in the tests rather than
 carried in the repository.
 
 The GUI tests drive a real window off-screen - menus, sort orders, the filter
-box and its dropdown, both dialogs, drag and drop - so the window is covered
-too, not just the reader. Without PyQt6 installed they skip.
+box and its dropdown, both dialogs, drag and drop, the Recent files menu and the
+list it reads out of the settings folder - so the window is covered too, not just
+the reader. Without PyQt6 installed they skip.
 
 The files inside the assets are checked two ways, since a decoder has no proof
 but its output: the worked examples of `lzss-format.md` spelled out byte by byte,
