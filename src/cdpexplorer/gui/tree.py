@@ -6,6 +6,12 @@ asset's kuid, and under each asset the files and folders it carries, in the
 order the pack lists them.  It never sorts, because the pack's own order is
 what somebody unpacking an asset expects to see.
 
+A file's branch is added shut, showing only its name: a pack of a thousand
+assets would otherwise spill every one of them, and every file inside every
+one of them, over the window the moment it is opened.  One click on the branch
+is what asks to see them.  The root is the one branch that is always open,
+because it holds the names of the files rather than the contents of one.
+
 "Filter files:" above the tree tucks away what the typed text does not name,
 whether that is a file, an asset's kuid, a folder or one file inside an
 asset.  A branch stays when anything under it is named, and stays open, so a
@@ -82,9 +88,15 @@ class FileTree(QTreeWidget):
 
         The files keep the order they were opened in, and the assets keep
         the order each file lists them, so the tree says what the listing
-        says.  Whatever is written in "Filter files:" is applied to the new
-        branches at once.
+        says.  A file that was already on the tree keeps the way somebody had
+        it open; a file that is new comes in shut, with its assets out of sight
+        until its branch is clicked.  Whatever is written in "Filter files:" is
+        applied to the new branches at once.
         """
+        standing: dict[str, bool] = {}
+        for row in range(self._root.childCount()):
+            branch = self._root.child(row)
+            standing[str(branch.data(0, FILE_SOURCE_ROLE) or "")] = branch.isExpanded()
         self._root.takeChildren()
         files: dict = {}
         for asset in assets:
@@ -94,7 +106,7 @@ class FileTree(QTreeWidget):
                 file_item = QTreeWidgetItem(self._root, [name])
                 file_item.setToolTip(0, str(asset.source))
                 file_item.setData(0, FILE_SOURCE_ROLE, str(asset.source))
-                file_item.setExpanded(True)
+                file_item.setExpanded(standing.get(str(asset.source), False))
                 files[asset.source] = file_item
             self._add_asset(file_item, asset)
         self._root.setExpanded(True)
@@ -174,7 +186,7 @@ class FileTree(QTreeWidget):
     def _reopen(self, item: QTreeWidgetItem, states: dict[str, bool]) -> None:
         if item.childCount():
             # a branch that was not there when the filter started is opened
-            # as a fresh one always is: files and the root yes, an asset no
+            # as a fresh one always is: only the root, never a file or an asset
             path = _path_of(item)
             item.setExpanded(states[path] if path in states else _default_open(item))
             for row in range(item.childCount()):
@@ -321,5 +333,5 @@ def _path_of(item: QTreeWidgetItem) -> str:
 
 
 def _default_open(item: QTreeWidgetItem) -> bool:
-    """A fresh branch's opening: the root and the files open, an asset does not."""
-    return item is not None and (item.parent() is None or item.parent().parent() is None)
+    """A fresh branch's opening: the root only, since a file's branch comes shut."""
+    return item is not None and item.parent() is None

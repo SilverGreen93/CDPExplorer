@@ -868,6 +868,37 @@ def test_an_asset_branch_holds_its_folders_and_files_in_the_packs_order(five_st)
     ]
 
 
+def test_an_opened_file_hangs_on_the_tree_shut(five_st):
+    """A file's branch comes in closed: the assets are there, not on show.
+
+    The window has read every asset in the pack to list them, so the tree could
+    have unfolded all of them at once - and with a pack of a thousand assets,
+    each holding a dozen files, that is a thousand branches dumped on the person
+    who only wanted to know the pack was open.
+    """
+    root = five_st.file_tree.topLevelItem(0)
+    assert root.isExpanded(), "the root stays open: it holds the names of the files"
+
+    file_branch = branch(five_st, "5kuids.cdp")
+    assert not file_branch.isExpanded()
+    assert file_branch.childCount() == 5, "the five assets are there to be opened"
+
+
+def test_opening_a_second_file_leaves_the_first_as_it_was_left(two_packs):
+    """A branch somebody had opened stays open when another file is added.
+
+    The tree is rebuilt from the listing every time a file is opened, so the way
+    the earlier branches stood has to be carried over rather than reset - while
+    the branch that is new still comes in shut.
+    """
+    branch(two_packs, "5kuids.cdp").setExpanded(True)
+
+    two_packs.open_path(str(SAMPLES / "sig_shunt.cdp2"))
+
+    assert branch(two_packs, "5kuids.cdp").isExpanded()
+    assert not branch(two_packs, "sig_shunt.cdp2").isExpanded()
+
+
 def test_the_tree_empties_with_the_listing(five_st):
     five_st.close_all()
     root = five_st.file_tree.topLevelItem(0)

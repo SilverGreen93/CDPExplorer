@@ -215,14 +215,19 @@ menu item asks for it.
 - A tree down the left maps what is open: a fixed "All opened files" root,
   a branch per opened file, that file's asset kuids under it, and under each
   kuid the files and folders the asset carries, in the order the file lists
-  them - an archive's own order, which is not always the pack's. Picking a file
-  - or anything under it, a kuid, a folder, one file inside an asset - narrows
-  the listing to that one pack; picking the root shows every opened file again.
-  Picking an asset's kuid also selects its row. The tree follows the listing -
-  open a file or Close all and it is rebuilt to match, and a pack you open after
-  picking one is shown whole. And the listing answers back: double-click a row
-  and the tree unfolds that asset's branch, folders and all, with the branch
-  picked out.
+  them - an archive's own order, which is not always the pack's. A file's
+  branch is added shut, with only its name showing: a pack of a thousand assets
+  would otherwise spill every one of them, and every file inside them, across
+  the window the moment it opened. One click on the branch asks to see them, and
+  opening another file leaves the branches you had open exactly as they were.
+  Only the root is open by itself - it holds the names of the files rather than
+  the contents of one. Picking a file - or anything under it, a kuid, a folder,
+  one file inside an asset - narrows the listing to that one pack; picking the
+  root shows every opened file again. Picking an asset's kuid also selects its
+  row. The tree follows the listing - open a file or Close all and it is rebuilt
+  to match, and a pack you open after picking one is shown whole. And the
+  listing answers back: double-click a row and the tree unfolds that asset's
+  branch, folders and all, with the branch picked out.
 - A file's own branch has one item the rest do not, below a line at the end of
   its menu: *Remove*, which takes that pack off the listing - its rows out of
   the grid, its branch and everything under it out of the tree. The file on
@@ -288,7 +293,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         457 tests
+tests/                         459 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
