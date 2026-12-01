@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 
 from .. import export
 from ..asset import Asset
+from ..authors import AuthorCache
 from ..chump import (
     ChumpError,
     SavePolicy,
@@ -56,6 +57,7 @@ from ..chump import (
 from ..filenames import NameStyle, export_name
 from ..settings import Settings
 from .about import ABOUT_TITLE, about_html
+from .authors import AuthorWorker
 from .extract import ExtractWorker
 from .filter import FilterBar
 from .open import OpenWorker
@@ -113,6 +115,18 @@ class CdpWindow(QMainWindow):
             self.setWindowIcon(icon)
 
         self.settings = Settings()
+
+        #: the account names learned for author ids, in a file of its own beside
+        #: the settings
+        self.authors = AuthorCache()
+        #: the lookup that is asking, when one is
+        self.author_worker: AuthorWorker | None = None
+        #: ids this session has asked about, so no id is asked twice
+        self._asked_ids: set[int] = set()
+        #: ids heard about while a lookup was going, asked when it is through
+        self._pending_ids: set[int] = set()
+        #: why the last request failed, for saying so once the asking is over
+        self._author_why = ""
 
         #: what a right-click menu was asked about, until that menu closes
         self._clicked_assets: list[Asset] | None = None
@@ -399,13 +413,20 @@ class CdpWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait(3000)
+        if self.author_worker is not None and self.author_worker.isRunning():
+            self.author_worker.stop()
+            self.author_worker.wait(3000)
         super().closeEvent(event)
 
     # ------------------------------------------------------------------
-    # the run that is going, whichever of the two it is
+    # the run that is going, whichever of them it is
     # ------------------------------------------------------------------
     #: how each kind of run is named in a sentence, for the status line
-    _RUN_NAMES = {"reading": "Reading the files", "extracting": "Extracting"}
+    _RUN_NAMES = {
+        "reading": "Reading the files",
+        "extracting": "Extracting",
+        "looking up": "Looking up account names",
+    }
 
     @property
     def run_kind(self) -> str:
@@ -518,6 +539,7 @@ class CdpWindow(QMainWindow):
         because a pack just opened is a pack the eyes want to see; whatever is
         written in the box above the listing is left exactly as it was written.
         """
+        self._name_assets(assets)
         self.table.add_assets(assets)
         if self.table.file_filter:
             self.table.set_file_filter("")
@@ -561,6 +583,9 @@ class CdpWindow(QMainWindow):
         if self._refused:
             self._warn_lines("Some files could not be read:", [why for _, why in self._refused])
             self._refused = []
+        # whatever the run listed that has no name for its author is worth
+        # asking about now that the listing is as full as it is going to get
+        self._start_author_lookup()
 
     def _refused_names(self, refused: int) -> str:
         """The files a reading run could not read, named but not at length."""
@@ -1107,10 +1132,145 @@ class CdpWindow(QMainWindow):
         return export_name(asset, folder, style).name
 
     # ------------------------------------------------------------------
+    # who made what: asking Auran for the account names
+    # ------------------------------------------------------------------
+    def _name_assets(self, assets: list[Asset]) -> None:
+        """Give a file's assets any author name the cache already knows.
+
+        Done as they come in rather than after the run, so a pack whose author was
+        seen in an earlier session is listed with a name on the first draw and
+        never asked about again.
+        """
+        if not self.settings.resolve_authors:
+            return
+        for asset in assets:
+            asset.author_name = self.authors.name(asset.kuid.user_id)
+
+    def _start_author_lookup(self) -> None:
+        """Fill the Author column with account names, a few at a time.
+
+        Nothing happens when the setting is off, and nothing is asked for an id
+        the cache already knows or this session already asked about, so opening
+        ten packs after the first one costs no requests at all.  The run sits in
+        the background: it does not take over the bar and Cancel button in the
+        status line, because opening a pack and extracting one are the runs a
+        person might want to stop, and those two keep the bar to themselves.
+        """
+        if not self.settings.resolve_authors:
+            return
+        wanted = {asset.kuid.user_id for asset in self.table.assets if asset.author_name == ""}
+        if self.author_worker is not None and self.author_worker.isRunning():
+            # a run is already asking; what these files add is asked when that
+            # one is through, so no id is ever asked about twice at once
+            self._pending_ids.update(wanted)
+            return
+        ids = (wanted | self._pending_ids) - self._asked_ids
+        self._pending_ids.clear()
+        if not ids:
+            return
+        self._asked_ids.update(ids)
+        worker = AuthorWorker(sorted(ids))
+        worker.resolved.connect(self._author_answered)
+        worker.unknown.connect(self._author_not_known)
+        worker.failed.connect(self._author_failed)
+        worker.progressed.connect(self._author_progress)
+        worker.completed.connect(self._authors_finished)
+        self.author_worker = worker
+        worker.start()
+
+    def _author_answered(self, user_id: int, name: str, profile_id: int) -> None:
+        """One id the server knows: write it down, then use it.
+
+        Written to the table as it arrives rather than when the run is through,
+        because a program that is closed, or stops, halfway along a run of a
+        hundred ids has still paid for the names it already asked for.
+        """
+        self.authors.add(user_id, name, profile_id)
+        self.authors.save()
+        self.table.set_author_names({user_id: name})
+
+    def _author_not_known(self, user_id: int) -> None:
+        """One id the server has no account for: the column keeps its number."""
+        self._author_says(f"Auran has no account for #{user_id}")
+
+    def _author_failed(self, user_id: int, why: str) -> None:
+        """One request that never got an answer, which says nothing about the
+        account: the number stays, and the id is free to be asked again."""
+        self._asked_ids.discard(user_id)
+        self._author_why = why
+        self._author_says(f"Could not ask about #{user_id}: {why}")
+
+    def _author_progress(self, done: int, total: int) -> None:
+        """That the asking is going, and how far through it it is."""
+        self._author_says(f"{self._RUN_NAMES['looking up']} ({done} of {total})")
+
+    def _author_says(self, text: str) -> None:
+        """Say something about the names, when the status line is not busy.
+
+        The status line belongs to the run in front of the person - files being
+        read in, or assets being written out.  The names are asked in the
+        background, so they wait their turn rather than talk over a run.
+        """
+        if not self.run_kind:
+            self.status_message(text)
+
+    def _authors_finished(self, found: int, missing: int, failed: int, stopped: bool) -> None:
+        """What the asking came to, and then anything heard while it was going."""
+        if self.authors.broken:
+            self._author_says(self.authors.broken)
+        elif failed and not found:
+            # nothing came back at all, which is a story about the connection
+            # rather than about the accounts
+            self._author_says(f"Nothing could be asked about the authors: {self._author_why}")
+        elif found or failed:
+            self._author_says(
+                f"{found} author name{'s' if found != 1 else ''} found"
+                + (f", {missing} unknown" if missing else "")
+                + (f", {failed} not answered" if failed else "")
+                + "."
+            )
+        if self._pending_ids:
+            self._start_author_lookup()
+
+    def _apply_author_names(self) -> None:
+        """Show every name the table already knows, without asking anything."""
+        names = {}
+        for asset in self.table.assets:
+            name = self.authors.name(asset.kuid.user_id)
+            if name:
+                names[asset.kuid.user_id] = name
+        self.table.set_author_names(names)
+
+    def _stop_author_lookup(self) -> None:
+        """Stop asking: the setting has gone off or the table has been emptied."""
+        if self.author_worker is not None and self.author_worker.isRunning():
+            self.author_worker.stop()
+            self.author_worker.wait(3000)
+        self._pending_ids.clear()
+
+    # ------------------------------------------------------------------
     # settings and about
     # ------------------------------------------------------------------
     def open_settings(self) -> None:
-        SettingsDialog(self.settings, self).exec()
+        box = SettingsDialog(self.settings, self, self.authors)
+        resolving_before = self.settings.resolve_authors
+        known_before = len(self.authors)
+        box.exec()
+        if self.settings.resolve_authors != resolving_before:
+            if self.settings.resolve_authors:
+                self.authors.load()
+                self._asked_ids.clear()
+                self._apply_author_names()
+                self._start_author_lookup()
+            else:
+                self._stop_author_lookup()
+                self.table.forget_author_names()
+        elif len(self.authors) < known_before:
+            # the cache was emptied, so the names on show are wrong now and
+            # every id in the listing is worth asking about again
+            self._asked_ids.clear()
+            self.table.forget_author_names()
+            self._start_author_lookup()
 
     def show_about(self) -> None:
         box = QMessageBox(self)

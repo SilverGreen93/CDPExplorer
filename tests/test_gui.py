@@ -52,6 +52,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
 )
 
 from cdpexplorer import __version__  # noqa: E402
+from cdpexplorer import authors as name_cache  # noqa: E402
 from cdpexplorer import extraction as extraction_module  # noqa: E402
 from cdpexplorer import settings as kept  # noqa: E402
 from cdpexplorer.asset import (  # noqa: E402
@@ -68,6 +69,7 @@ from cdpexplorer.asset import (  # noqa: E402
 )
 from cdpexplorer.chump import extract_assets, read_assets  # noqa: E402
 from cdpexplorer.gui import CdpWindow, resources  # noqa: E402
+from cdpexplorer.gui import authors as lookup_runs  # noqa: E402
 from cdpexplorer.gui import open as reader_module  # noqa: E402
 from cdpexplorer.gui.tree import FileTree  # noqa: E402
 from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
@@ -3031,7 +3033,7 @@ def test_the_file_menu_extract_of_an_empty_listing_says_there_is_nothing(window,
 
 
 # ---------------------------------------------------------------------------
-# settings, and what the window remembers
+# the settings box: what it shows, and what it writes
 # ---------------------------------------------------------------------------
 def the_ok_button(dialog: SettingsDialog):
     for button in dialog.findChildren(QDialogButtonBox):
@@ -3067,6 +3069,7 @@ def test_the_settings_dialog_writes_what_is_on_screen_when_OK_is_pressed(qapp):
         "file_name_pattern": "$username_$build",
         "file_use_underscores": True,
         "file_use_kuid2": False,
+        "resolve_authors": False,
     }
 
 
@@ -3083,6 +3086,229 @@ def test_the_settings_dialog_lists_the_placeholders_it_understands(qapp):
         assert placeholder in dialog.placeholders.text()
 
 
+# ---------------------------------------------------------------------------
+# who made what: the names, and the table they are kept in
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def page(monkeypatch):
+    """The Auran profile page, answered from a dict instead of the internet.
+
+    ``names`` is what the page knows about an id; an id it has not been told
+    about answers NOT FOUND, and an id in ``lost`` is a request that never gets
+    an answer at all.  What was asked is left in ``asked``, because what matters
+    here is as much the ids that were not asked about as the ones that were.
+    """
+
+    class Answered:
+        def __init__(self) -> None:
+            self.asked: list[int] = []
+            self.names: dict[int, tuple[str, int]] = {}
+            self.lost: list[int] = []
+
+        def __call__(self, user_id: int):
+            self.asked.append(user_id)
+            if user_id in self.lost:
+                raise OSError("no route to the server")
+            return self.names.get(user_id)
+
+    answered = Answered()
+    monkeypatch.setattr(lookup_runs, "lookup", answered)
+    monkeypatch.setattr(lookup_runs, "PAUSE", 0.0)
+    return answered
+
+
+def wait_for_names(win) -> None:
+    """Let the lookup run finish, and its answers in, as a person would wait."""
+    assert win.author_worker is not None, "no lookup was started"
+    win.author_worker.wait(10000)
+    app = QApplication.instance()
+    assert app is not None
+    app.processEvents()
+
+
+def opened_with_names(window, page, known: dict | None = None, lost=()) -> "CdpWindow":
+    """The five-asset sample, opened with the names asked for and waited for.
+
+    The sample has two authors - ``#303030`` and ``#5699`` - which is enough to
+    show a name, a number the page has no account for, and a number that was
+    never asked about.
+    """
+    page.names.update(known or {})
+    page.lost.extend(lost)
+    window.settings.resolve_authors = True
+    window.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(window)
+    wait_for_names(window)
+    return window
+
+
+def author_texts(win) -> list[str]:
+    """What the Author column says for every row, top to bottom."""
+    return [win.table.item(row, COL_AUTHOR).text() for row in range(win.table.rowCount())]
+
+
+def test_the_author_names_are_a_number_until_they_are_asked_for(five_st, page):
+    assert page.asked == []
+    assert set(author_texts(five_st)) == {"#303030", "#5699"}
+
+
+def test_an_account_name_takes_the_place_of_the_number(window, page):
+    opened_with_names(window, page, {303030: ("Al Trava", 300030)})
+    assert author_texts(window) == ["Al Trava", "#5699", "Al Trava", "#5699", "#5699"]
+
+
+def test_every_author_in_the_listing_is_asked_about_once(window, page):
+    opened_with_names(window, page)
+    assert sorted(page.asked) == [5699, 303030]
+
+
+def test_an_author_the_page_has_no_account_for_keeps_its_number(window, page):
+    opened_with_names(window, page)
+    assert set(author_texts(window)) == {"#303030", "#5699"}
+    assert "1 author name found" not in window.lbl_status.text()
+
+
+def test_the_names_that_were_found_are_said_once_the_asking_is_through(window, page):
+    opened_with_names(window, page, {303030: ("Al Trava", 300030)})
+    assert window.lbl_status.text() == "1 author name found, 1 unknown."
+
+
+def test_a_request_that_gets_no_answer_leaves_the_number_and_says_why(window, page):
+    opened_with_names(window, page, lost=[303030, 5699])
+    assert set(author_texts(window)) == {"#303030", "#5699"}
+    assert "no route to the server" in window.lbl_status.text()
+
+
+def test_an_answer_that_never_arrives_is_told_apart_from_an_unknown(window, page):
+    opened_with_names(window, page, {303030: ("Al Trava", 300030)}, lost=[5699])
+    assert window.lbl_status.text() == "1 author name found, 1 not answered."
+
+
+def test_a_name_learned_once_is_kept_for_the_next_window(page, window):
+    opened_with_names(window, page, {303030: ("Al Trava", 300030)})
+
+    again = name_cache.AuthorCache()
+    assert again.name(303030) == "Al Trava"
+    assert again.name(5699) == "", "an id with no account is not written down"
+
+
+def test_a_number_already_on_the_table_is_never_asked_about(qapp, page):
+    known = name_cache.AuthorCache()
+    known.add(303030, "Al Trava", 300030)
+    known.save()
+
+    win = CdpWindow()
+    win.settings.resolve_authors = True
+    win.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(win)
+    wait_for_names(win)
+
+    assert page.asked == [5699]
+    assert author_texts(win) == ["Al Trava", "#5699", "Al Trava", "#5699", "#5699"]
+    win.close()
+
+
+def test_the_author_table_is_a_file_beside_the_settings():
+    assert name_cache.authors_file() == kept.settings_file().parent / "local_assets.tdx"
+
+
+def test_turning_the_names_off_puts_the_numbers_back(window, page, monkeypatch):
+    opened_with_names(
+        window, page, {303030: ("Al Trava", 300030), 5699: ("wx_route", 5699)}
+    )
+    assert set(author_texts(window)) == {"Al Trava", "wx_route"}
+
+    def close_the_box_turning_it_off(box):
+        box.settings.resolve_authors = False
+
+    monkeypatch.setattr(SettingsDialog, "exec", close_the_box_turning_it_off)
+    window.open_settings()
+
+    assert set(author_texts(window)) == {"#303030", "#5699"}
+    assert window.author_worker.isRunning() is False
+
+
+def test_an_emptied_table_asks_for_the_names_again(window, page, monkeypatch):
+    opened_with_names(window, page, {303030: ("Al Trava", 300030)})
+    assert sorted(page.asked) == [5699, 303030]
+
+    def close_the_box_emptying_it(box):
+        box.authors.clear()
+
+    monkeypatch.setattr(SettingsDialog, "exec", close_the_box_emptying_it)
+    window.open_settings()
+    wait_for_names(window)
+
+    assert sorted(page.asked) == [5699, 5699, 303030, 303030]
+    assert "Al Trava" in author_texts(window)
+
+
+# ---------------------------------------------------------------------------
+# the settings box, and the name table
+# ---------------------------------------------------------------------------
+def test_the_settings_box_ticks_the_author_names_as_the_setting_has_them(qapp):
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()))
+    assert not dialog.resolve_authors.isChecked()
+
+    dialog.resolve_authors.setChecked(True)
+    the_ok_button(dialog).click()
+
+    assert json.loads(kept.settings_file().read_text(encoding="utf-8"))["resolve_authors"]
+
+
+def test_the_settings_box_says_what_is_on_the_name_table(qapp, tmp_path):
+    table = tmp_path / "local_assets.tdx"
+    names = name_cache.AuthorCache(table)
+    names.add(474195, "VVMM", 444195)
+    names.save()
+
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()), None, names)
+    assert "local_assets.tdx holds 1 account name" in dialog.cache_note.text()
+
+
+def test_the_settings_box_says_so_when_no_name_is_known_yet(qapp, tmp_path):
+    dialog = SettingsDialog(
+        kept.Settings(kept.settings_file()),
+        None,
+        name_cache.AuthorCache(tmp_path / "local_assets.tdx"),
+    )
+    assert "No account names are known yet" in dialog.cache_note.text()
+
+
+def test_the_clear_button_waits_for_OK_like_everything_else(qapp, tmp_path):
+    table = tmp_path / "local_assets.tdx"
+    names = name_cache.AuthorCache(table)
+    names.add(474195, "VVMM", 444195)
+    names.save()
+
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()), None, names)
+    dialog.clear_cache.click()
+
+    assert table.is_file(), "nothing is deleted before OK is pressed"
+    assert "OK will delete" in dialog.cache_note.text()
+    assert dialog.clear_cache.text() == "Keep the cache"
+
+    dialog.reject()
+    assert table.is_file(), "a box closed without OK changes nothing"
+
+
+def test_OK_after_the_clear_button_takes_the_table_away(qapp, tmp_path):
+    table = tmp_path / "local_assets.tdx"
+    names = name_cache.AuthorCache(table)
+    names.add(474195, "VVMM", 444195)
+    names.save()
+
+    dialog = SettingsDialog(kept.Settings(kept.settings_file()), None, names)
+    dialog.clear_cache.click()
+    the_ok_button(dialog).click()
+
+    assert not table.exists()
+    assert len(names) == 0
+
+
+# ---------------------------------------------------------------------------
+# the window, and what it remembers
+# ---------------------------------------------------------------------------
 def test_the_window_remembers_the_size_it_was_closed_at(qapp):
     win = CdpWindow()
     win.resize(640, 400)

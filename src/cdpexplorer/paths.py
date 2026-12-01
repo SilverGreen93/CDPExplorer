@@ -1,8 +1,10 @@
 """The name of this program, and where it keeps the files a person can change.
 
 Free of Qt so the rest of the package (and the CLI) can ask where things are
-without a window.  There is only one such file: the settings this program
-writes about itself, kept in :mod:`cdpexplorer.settings`.
+without a window.  Everything kept here is one person's own: the settings this
+program writes about itself (:mod:`cdpexplorer.settings`) and the account names
+it has learned for author ids (:mod:`cdpexplorer.authors`), in the same folder so
+that one place is one thing to look at, edit or delete.
 """
 
 from __future__ import annotations

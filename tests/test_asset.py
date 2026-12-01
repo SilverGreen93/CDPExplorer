@@ -128,6 +128,21 @@ def test_the_grid_shows_the_author_too():
     assert row[COL_AUTHOR] == "#474195"
 
 
+def test_an_account_name_takes_the_place_of_the_author_number():
+    """A name is what the column is for; the number is what is left without one."""
+    asset = an_asset(kuid=Kuid("<kuid:474195:10010>"))
+    asset.author_name = "VVMM"
+    assert asset.author_text == "VVMM"
+    assert asset.row()[COL_AUTHOR] == "VVMM"
+    assert asset.kuid_text == "<kuid:474195:10010>", "the kuid keeps its own number"
+
+
+def test_a_name_of_nothing_leaves_the_number_it_was_read_as():
+    asset = an_asset()
+    assert asset.author_name == ""
+    assert asset.author_text == "#474195"
+
+
 def test_the_kuid_column_shows_whichever_spelling_the_kuid_would_use():
     asset = an_asset(kuid=Kuid("<kuid:16777400:123456>"))
     assert asset.row()[COL_KUID] == "<kuid2:-16777032:123456:0>"

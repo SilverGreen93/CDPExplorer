@@ -46,6 +46,10 @@ _DEFAULTS = {
     "file_use_underscores": False,
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
+    # ask Auran what account each author id belongs to, and remember the answers
+    # in local_assets.tdx; off by default, because it is the one setting that
+    # reaches out of the program
+    "resolve_authors": False,
     # the main window's size, so it opens as big as it was left: the size it
     # had when it was not maximized, whichever way it was closed
     "window_width": 0,
@@ -136,6 +140,15 @@ class Settings:
     @use_kuid2.setter
     def use_kuid2(self, value: bool) -> None:
         self.set("file_use_kuid2", bool(value))
+
+    @property
+    def resolve_authors(self) -> bool:
+        """Whether to ask what account each author id belongs to."""
+        return bool(self.get("resolve_authors", as_=bool))
+
+    @resolve_authors.setter
+    def resolve_authors(self, value: bool) -> None:
+        self.set("resolve_authors", bool(value))
 
     def _read(self) -> dict:
         self.broken = ""

@@ -49,6 +49,9 @@ class Asset:
 
     kuid: Kuid = field(default_factory=Kuid)
     username: str = "Untitled"
+    #: the account name behind the kuid's user id, when something knows it: the
+    #: Author column shows this instead of the bare number
+    author_name: str = ""
     kind: str = ""
     category_class: str = ""
     trainz_build: float = DEFAULT_TRAINS_BUILD
@@ -95,15 +98,16 @@ class Asset:
 
     @property
     def author_text(self) -> str:
-        """Who made the asset, written the way a kuid says it: ``#474195``.
+        """Who made the asset: the account name if one is known, else its id.
 
-        The author of an asset is the user id half of its kuid, so an asset
-        made by the same person as another shares that column with it, and a
-        kuid2 whose version says nothing new still names the same author.  The
-        ``#`` in front is what marks the number out as somebody's id rather
-        than the id of the asset.
+        The author of an asset is the user id half of its kuid, so an asset made
+        by the same person as another shares that column with it, and a kuid2
+        whose version says nothing new still names the same author.  The ``#`` in
+        front of the number marks it out as somebody's id rather than the id of
+        the asset, and it is what is shown until a server says the name behind
+        that id - ``VVMM`` for ``#474195``.
         """
-        return f"#{self.kuid.user_id}"
+        return self.author_name or f"#{self.kuid.user_id}"
 
     def row(self) -> list[str]:
         """The asset as one listing row, in column order."""

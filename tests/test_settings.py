@@ -56,6 +56,17 @@ def test_every_known_setting_has_a_default(where):
     assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
+    assert settings.resolve_authors is False
+
+
+def test_the_author_names_are_not_asked_for_until_somebody_asks(where):
+    """The one setting that reaches out of the program starts closed."""
+    settings = Settings(where)
+    settings.resolve_authors = True
+    assert Settings(where).resolve_authors is True
+
+    settings.resolve_authors = False
+    assert Settings(where).resolve_authors is False
 
 
 @pytest.mark.parametrize(
@@ -115,6 +126,7 @@ def test_the_file_is_read_as_json_by_a_person(where):
         "file_name_pattern",
         "file_use_underscores",
         "file_use_kuid2",
+        "resolve_authors",
         "window_width",
         "window_height",
         "window_maximized",

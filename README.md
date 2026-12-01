@@ -212,7 +212,14 @@ menu item asks for it.
   user id half of its kuid with a `#` in front, so `<kuid:474195:10010>` is
   `#474195`. Two assets by the same maker have the same author, whatever their
   kuids and versions say. It is a column like any other, so it is on screen,
-  in the "Apply on" dropdown, in the copied rows and in a saved CSV.
+  in the "Apply on" dropdown, in the copied rows and in a saved CSV. Turn on
+  `Resolve Author IDs to account names` in Settings... and the numbers become the
+  account names behind them - `VVMM` instead of `#474195` - asked from Auran one
+  id at a time in the background, and remembered in `local_assets.tdx` next to
+  the settings file so the same account is never asked about twice. An id the
+  server has no account for keeps its number, and nothing is asked at all until
+  you ask for it. The format of that file, which is the one Trainz uses for the
+  same table, is in [tdx-format.md](tdx-format.md).
 - KUID, Username, Author, Kind, Class, Build and Region always take exactly the
   width their widest entry needs; Era and Description you can resize by hand, and
   Description soaks up whatever width is left over. The grid has no Filename
@@ -285,6 +292,18 @@ menu item asks for it.
   the ending it was given. The example name right under the box shows what the
   pattern makes as you type, and the two ticks (`--underscores`, `--kuid2`) sit
   under it.
+- The same box holds the one setting that reaches out of the program: *Resolve
+  Author IDs to account names*. With it on, the Author column asks Auran whose
+  account each author id is - one id at a time, in the background, a pause
+  between requests - and the answers are kept in `local_assets.tdx` beside the
+  settings file, so an account once looked up is never asked about again. The box
+  says how many names that file holds, and *Clear the cache* empties it: the
+  button only promises, and the file is deleted when OK is pressed, like
+  everything else in the box. With the setting off, which is how it starts, no
+  request is made and every author stays a number. The asking never takes the bar
+  or *Cancel* in the status line: reading packs and extracting assets stay the
+  two jobs you might want to stop, and the names wait for the status line to be
+  free before saying anything.
 - A file that is already in the folder being extracted into is asked about when
   it is met, rather than settled by a setting beforehand. *Already exists* says
   *"kuid 303030 10091.cdp already exists. Overwrite it?"* with Yes and No, and
@@ -304,11 +323,17 @@ The settings are stored in:
 ~/.config/CDPExplorer/settings.json    (elsewhere)
 ```
 
-They are the naming rules and the window's size and maximized state, which the
-command line ignores: a terminal run is named by its switches, so the same
-command does the same thing on any machine. A file that is already there is not
-among them - that answer is given at the moment it is needed, so nothing has to
-be remembered about it.
+They are the naming rules, whether to ask for author names, and the window's size
+and maximized state, which the command line ignores: a terminal run is named by
+its switches, so the same command does the same thing on any machine. A file that
+is already there is not among them - that answer is given at the moment it is
+needed, so nothing has to be remembered about it.
+
+The author names that setting collects are kept next to them, in
+`%APPDATA%\CDPExplorer\local_assets.tdx`. That file is not JSON, because it is
+the record stream Trainz uses for the same table; what is in it, and how it is
+laid out, is written down in [tdx-format.md](tdx-format.md). Clearing the cache
+in Settings... deletes the file.
 
 ## Project layout
 
@@ -324,14 +349,16 @@ src/cdpexplorer/filenames.py   NameStyle: what an extracted file is called
 src/cdpexplorer/export.py      the two listings: CSV and the kuid list
 src/cdpexplorer/extraction.py  extract_to(): the one way a pack is unpacked
 src/cdpexplorer/settings.py    settings.json: what is remembered between runs
+src/cdpexplorer/authors.py     local_assets.tdx: the account names behind author
+                               ids, and the page that says what they are
 src/cdpexplorer/paths.py       where that folder is, per system
 src/cdpexplorer/cli.py         command line
 src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
-                               extract.py, filter.py, tree.py,
+                               extract.py, authors.py, filter.py, tree.py,
                                settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         491 tests
+tests/                         541 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa)
                                and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
@@ -444,6 +471,10 @@ here: [CMPA File Format Specification](cmpa-format.md)
 
 The binary KUID format was determined by reverse-engineering and is described
 here: [KUID Format Specification](kuid-format.md)
+
+The table of account names behind the author ids - the same record stream Trainz
+keeps in its own `assets.tdx`, and the file this program keeps beside its
+settings - is described here: [Trainz User Name Table](tdx-format.md)
 
 A `.cdp2` is not a second container. The extension is described as a Trainz
 Classics *Content Dispatcher Pack 2*, and the file this program was checked

@@ -21,7 +21,7 @@ filter shows everything again.
 
 from __future__ import annotations
 
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView
@@ -200,6 +200,55 @@ class AssetTable(QTableWidget):
             if asset is not None:
                 chosen.append(asset)
         return chosen
+
+    # ------------------------------------------------------------------
+    # who made what
+    # ------------------------------------------------------------------
+    def set_author_names(self, names: Mapping[int, str]) -> int:
+        """Say which account the assets with those author ids belong to.
+
+        Only the display changes: the asset keeps its number and gains a name, so
+        a row that has been on screen all along keeps its selection and its place
+        in the sort while its Author cell fills in.  Returns how many assets
+        learned something, which is how the window says what a lookup did.
+        """
+        changed = 0
+        for asset in self.assets:
+            name = names.get(asset.kuid.user_id)
+            if name and asset.author_name != name:
+                asset.author_name = name
+                changed += 1
+        if changed:
+            self._paint_authors()
+        return changed
+
+    def forget_author_names(self) -> int:
+        """Every Author cell back to the number it was read as."""
+        changed = sum(1 for asset in self.assets if asset.author_name)
+        for asset in self.assets:
+            asset.author_name = ""
+        if changed:
+            self._paint_authors()
+        return changed
+
+    def _paint_authors(self) -> None:
+        """The Author cell of every row, from the asset that row shows.
+
+        Row order is whatever a header click made of it, so the asset behind a row
+        is the number its first cell remembers rather than the row's own number.
+        A filter that reads the listing's text is applied again afterwards: the
+        text it matched was a number, and a name is a different answer.
+        """
+        for row in range(self.rowCount()):
+            anchor = self.item(row, COL_KUID)
+            cell = self.item(row, COL_AUTHOR)
+            if anchor is None or cell is None:
+                continue
+            asset = self.assets[anchor.data(_ASSET_INDEX)]
+            cell.setText(asset.author_text)
+            cell.setToolTip(asset.author_text)
+        if self.filter_text:
+            self.apply_filter()
 
     # ------------------------------------------------------------------
     # filtering
