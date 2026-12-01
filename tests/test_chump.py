@@ -1,15 +1,19 @@
 """Tests for cdpexplorer.chump: opening the sample CDP files and listing what is in them.
 
-``tests/test_files`` holds two packs the old program read, with the CSV listing
-and the kuid list it wrote for each one beside them: the reader has to say the
-same thing.  ``5st.cdp`` is five small assets of three kinds, and
-``kuid 393457 13.cdp`` is one bogey in a pack of its own - the shape of file
-this program produces when it extracts an asset.
+``tests/test_files`` holds three packs the old program read, with the CSV
+listing, the asset list and the kuid list it wrote for each one beside them:
+the reader has to say the same thing.  ``5kuids.cdp`` is five small assets of
+two kinds, ``wozek lxd2.cdp`` is one bogey in a pack of its own - the shape of
+file this program produces when it extracts an asset - and ``sig_shunt.cdp2``
+is four signals in a pack that carries the other ending, which is what the game
+calls a downloaded pack.
 
 The Filename column of a listing is the path the program was given, which is a
 different string on every machine, so the expectation files hold just the file
 name and the tests compare the rest of the columns; one test of its own checks
-that the column really does carry the path that was passed in.
+that the column really does carry the path that was passed in.  The shunter's
+listing was written as the grid shows a listing, without that column, and is
+compared over the columns it has.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from cdpexplorer.asset import COL_FILENAME, COLUMNS
+from cdpexplorer.asset import COL_FILENAME, COLUMNS, GRID_COLUMNS
 from cdpexplorer.chump import (
     CHUMP_MAGIC,
     HEADER_SIZE,
@@ -35,18 +39,27 @@ from cdpexplorer.chump import (
     read_assets_from,
     write_asset,
 )
-from cdpexplorer.export import csv_text, kuid_list_text
+from cdpexplorer.export import asset_list_text, csv_text, kuid_list_text
 from cdpexplorer.kuid import Kuid
 
 SAMPLES = Path(__file__).parent / "test_files"
 
 #: the sample packs, by the stem they share with their expected listings
-STEMS = ["5st", "kuid 393457 13"]
+STEMS = ["5kuids", "wozek lxd2", "sig_shunt"]
 
 
 def sample(stem: str) -> Path:
-    """One of the sample packs, by absolute path."""
-    return (SAMPLES / f"{stem}.cdp").resolve()
+    """One of the sample packs, by absolute path.
+
+    The stem is the name both the pack and its expectation files go by; only
+    the shunter is a ``.cdp2``, which is the ending the game gave that pack, and
+    a pack is read the same way whatever it is called.
+    """
+    for suffix in (".cdp", ".cdp2"):
+        path = (SAMPLES / f"{stem}{suffix}").resolve()
+        if path.is_file():
+            return path
+    raise AssertionError(f"no sample called {stem}")
 
 
 def read_as_written(path: Path) -> str:
@@ -81,7 +94,7 @@ def test_a_pack_opens_and_lists_every_asset_it_holds(stem):
     "stem,expected",
     [
         (
-            "5st",
+            "5kuids",
             [
                 "<kuid:303030:10091>",
                 "<kuid:5699:3200131>",
@@ -90,7 +103,16 @@ def test_a_pack_opens_and_lists_every_asset_it_holds(stem):
                 "<kuid:5699:223000>",
             ],
         ),
-        ("kuid 393457 13", ["<kuid:393457:13>"]),
+        ("wozek lxd2", ["<kuid:393457:13>"]),
+        (
+            "sig_shunt",
+            [
+                "<kuid:330374:1142>",
+                "<kuid:330374:1143>",
+                "<kuid:330374:1144>",
+                "<kuid:330374:1145>",
+            ],
+        ),
     ],
 )
 def test_the_assets_come_out_in_the_order_the_file_lists_them(stem, expected):
@@ -99,7 +121,7 @@ def test_the_assets_come_out_in_the_order_the_file_lists_them(stem, expected):
 
 def test_each_kind_of_asset_is_described_by_its_own_tags():
     """The listing's columns come from the tags, and the samples cover four kinds."""
-    rows = {asset.kuid_text: asset for asset in read_assets(sample("5st"))}
+    rows = {asset.kuid_text: asset for asset in read_assets(sample("5kuids"))}
 
     scenery = rows["<kuid:303030:10091>"]
     assert (scenery.username, scenery.kind, scenery.category_class) == ("Al_trava_1", "scenery", "BH")
@@ -109,28 +131,59 @@ def test_each_kind_of_asset_is_described_by_its_own_tags():
     assert (track.username, track.kind, track.category_class) == ("1w ancor", "track", "WX")
     assert (track.trainz_build_text, track.category_region, track.category_era) == ("1.3", "RO", "2000s")
 
-    bogey = read_assets(sample("kuid 393457 13"))[0]
+    bogey = read_assets(sample("wozek lxd2"))[0]
     assert (bogey.username, bogey.kind, bogey.category_class) == ("wozek lxd2 268", "bogey", "AC")
     assert (bogey.trainz_build_text, bogey.category_region, bogey.category_era) == ("1.5", "PL", "1960s")
     assert bogey.trainz_build == 1.5
 
+    signal = read_assets(sample("sig_shunt"))[1]
+    assert (signal.username, signal.kind, signal.category_class) == (
+        "Sig AS mechanical shunting disc single elevated RH",
+        "mosignal",
+        "WA",
+    )
+    assert (signal.trainz_build_text, signal.category_region) == ("2.8", "uk")
+    assert signal.category_era == "", "this pack names no era for its signals"
+    assert signal.description.startswith("A mechanical shunting disc signal as produced by the LMS"), (
+        "a description long enough to need quoting in a CSV"
+    )
+
 
 def test_the_listing_matches_the_one_the_old_program_wrote():
-    """Every column of every row, against the CSV sitting beside each sample."""
+    """Every column of every row, against the CSV sitting beside each sample.
+
+    Two of those files hold a whole saved listing, Filename column and all; the
+    shunter's was written out of the grid, which shows no Filename, so the
+    comparison runs over whatever columns the file has.
+    """
     for stem in STEMS:
         written = rows_of(csv_text(read_assets(sample(stem))))
         expected = rows_of(read_as_written(SAMPLES / f"{stem}.csv"))
-        assert written[0] == expected[0] == list(COLUMNS)
+        assert expected[0] in (list(COLUMNS), list(GRID_COLUMNS)), f"{stem}.csv has a header neither form uses"
         assert [row[:COL_FILENAME] for row in written[1:]] == [row[:COL_FILENAME] for row in expected[1:]]
-        # the last column of a listing is the path that was passed in, which is
-        # absolute here and relative in the expectation file: the name is what
-        # can be compared between machines
-        assert [Path(row[COL_FILENAME]).name for row in written[1:]] == [stem + ".cdp"] * len(expected[1:])
+        assert len(written) == len(expected), f"{stem}.csv holds a different number of assets"
+        if len(expected[0]) == len(COLUMNS):
+            # the last column of a listing is the path that was passed in, which is
+            # absolute here and relative in the expectation file: the name is what
+            # can be compared between machines
+            names = [Path(row[COL_FILENAME]).name for row in written[1:]]
+            assert names == [sample(stem).name] * len(expected[1:])
 
 
 def test_the_kuid_list_matches_the_one_the_old_program_wrote():
     for stem in STEMS:
-        assert kuid_list_text(read_assets(sample(stem))) == read_as_written(SAMPLES / f"{stem}.txt")
+        assert kuid_list_text(read_assets(sample(stem))) == read_as_written(SAMPLES / f"{stem}_kuids.txt")
+
+
+def test_the_asset_list_matches_the_one_the_old_program_wrote():
+    """The kuid and the name a person calls the asset by, one asset per line.
+
+    Compared as lines, because one of these files leaves its last line
+    unterminated while the list always ends one.
+    """
+    for stem in STEMS:
+        written = asset_list_text(read_assets(sample(stem))).splitlines()
+        assert written == read_as_written(SAMPLES / f"{stem}_assets.txt").splitlines(), stem
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +191,7 @@ def test_the_kuid_list_matches_the_one_the_old_program_wrote():
 # ---------------------------------------------------------------------------
 def test_an_asset_lists_the_files_it_carries_in_the_order_of_the_pack():
     """The manifest of the sample bogey, folders written as path parts."""
-    bogey = read_assets(sample("kuid 393457 13"))[0]
+    bogey = read_assets(sample("wozek lxd2"))[0]
     assert bogey.contents == [
         "lxd2_shadow/lxd2_shadow.im",
         "lxd2_shadow/black.texture.txt",
@@ -171,7 +224,7 @@ def test_a_listing_is_written_the_way_a_spreadsheet_wants_it():
     this is about the text the program makes as much as about the files: a
     description with a comma in it has to survive the quoting too.
     """
-    text = csv_text(read_assets(sample("5st")))
+    text = csv_text(read_assets(sample("5kuids")))
     assert "\r\n" in text
     assert "\n" not in text.replace("\r\n", "")
     assert text.endswith("\r\n")
@@ -179,7 +232,7 @@ def test_a_listing_is_written_the_way_a_spreadsheet_wants_it():
         on_disk = read_as_written(SAMPLES / f"{stem}.csv")
         assert "\r\n" in on_disk and "\n" not in on_disk.replace("\r\n", "")
 
-    crowded = read_assets(sample("5st"))[0]
+    crowded = read_assets(sample("5kuids"))[0]
     crowded.description = "one, two or three"
     quoted = rows_of(csv_text([crowded]))[-1]
     assert quoted[7] == "one, two or three"
@@ -187,7 +240,7 @@ def test_a_listing_is_written_the_way_a_spreadsheet_wants_it():
 
 def test_the_listing_keeps_the_path_it_was_given():
     """The Filename column is the answer to "where did this asset come from"."""
-    path = sample("5st")
+    path = sample("5kuids")
     for asset in read_assets(path):
         assert asset.source == path
         assert asset.row()[COL_FILENAME] == str(path)
@@ -219,8 +272,8 @@ def test_the_spans_of_the_assets_do_not_overlap():
     reader stops at the right byte: each asset's span begins where the previous
     one ends, and none of them overlap.
     """
-    data = sample("5st").read_bytes()
-    assets = read_assets(sample("5st"))
+    data = sample("5kuids").read_bytes()
+    assets = read_assets(sample("5kuids"))
     spans = sorted((asset.tag_offset, asset.tag_offset + asset.tag_size) for asset in assets)
     for (_, end), (start, _) in zip(spans, spans[1:]):
         assert end <= start
@@ -229,9 +282,9 @@ def test_the_spans_of_the_assets_do_not_overlap():
 
 
 def test_reading_the_bytes_gives_the_same_assets_as_reading_the_file():
-    data = sample("kuid 393457 13").read_bytes()
-    from_bytes = read_assets_from(data, sample("kuid 393457 13"))
-    from_file = read_assets(sample("kuid 393457 13"))
+    data = sample("wozek lxd2").read_bytes()
+    from_bytes = read_assets_from(data, sample("wozek lxd2"))
+    from_file = read_assets(sample("wozek lxd2"))
     assert [asset.row() for asset in from_bytes] == [asset.row() for asset in from_file]
 
 
@@ -267,7 +320,7 @@ def test_a_file_that_is_not_there_says_which_file():
 
 
 def test_a_pack_cut_off_in_the_middle_of_an_asset_says_so():
-    data = sample("5st").read_bytes()
+    data = sample("5kuids").read_bytes()
     with pytest.raises(ChumpError):
         read_assets_from(data[:1000])
 
@@ -290,7 +343,7 @@ def test_a_pack_that_does_not_add_up_says_which_pack_it_is(harm, about, tmp_path
     file is what makes the message worth reading.
     """
     broken = tmp_path / "half a pack.cdp"
-    broken.write_bytes(harm(sample("5st").read_bytes()))
+    broken.write_bytes(harm(sample("5kuids").read_bytes()))
 
     with pytest.raises(ChumpError) as raised:
         read_assets(broken)
@@ -302,7 +355,7 @@ def test_a_pack_that_does_not_add_up_says_which_pack_it_is(harm, about, tmp_path
 
 def test_extracting_from_a_pack_that_does_not_add_up_names_that_pack(tmp_path):
     broken = tmp_path / "cut away.cdp"
-    broken.write_bytes(sample("5st").read_bytes()[:1000])
+    broken.write_bytes(sample("5kuids").read_bytes()[:1000])
 
     with pytest.raises(ChumpError) as raised:
         extract_assets(broken)
@@ -332,11 +385,11 @@ def test_an_extracted_asset_is_a_pack_that_reads_back(stem):
 def test_an_extracted_pack_is_wrapped_the_way_the_game_wraps_one():
     """Header copied, content length counting what follows, trailer byte for byte.
 
-    ``kuid 393457 13.cdp`` is a pack the game itself wrote, so the closing tags
+    ``wozek lxd2.cdp`` is a pack the game itself wrote, so the closing tags
     of an asset taken out of it can be compared with the closing tags of the
     pack it came from.
     """
-    source = sample("kuid 393457 13")
+    source = sample("wozek lxd2")
     original = source.read_bytes()
     asset = read_assets(source)[0]
     packed = extract_asset(source, asset=asset)
@@ -350,7 +403,7 @@ def test_an_extracted_pack_is_wrapped_the_way_the_game_wraps_one():
 
 
 def test_an_asset_is_found_by_its_kuid_as_well_as_by_itself():
-    source = sample("5st")
+    source = sample("5kuids")
     wanted = read_assets(source)[2]
     by_kuid = extract_asset(source, wanted.kuid_text)
     by_asset = extract_asset(source, asset=wanted)
@@ -361,13 +414,13 @@ def test_an_asset_is_found_by_its_kuid_as_well_as_by_itself():
 
 def test_a_kuid_that_is_not_in_the_pack_says_so():
     with pytest.raises(ChumpError) as raised:
-        extract_asset(sample("5st"), "<kuid:1:2>")
+        extract_asset(sample("5kuids"), "<kuid:1:2>")
     assert "<kuid:1:2>" in str(raised.value)
 
 
 def test_a_whole_pack_is_read_once_however_many_assets_come_out():
     """``extract_assets`` is the reason extracting a whole pack is not quadratic."""
-    source = sample("5st")
+    source = sample("5kuids")
     assets = read_assets(source)
     packed = extract_assets(source, assets)
     assert [(asset.kuid_text, data[:4]) for asset, data in packed] == [
@@ -378,9 +431,9 @@ def test_a_whole_pack_is_read_once_however_many_assets_come_out():
 
 def test_an_asset_of_one_pack_cannot_be_asked_of_another():
     """The span an asset remembers belongs to the file it was read out of."""
-    assets = read_assets(sample("5st"))
+    assets = read_assets(sample("5kuids"))
     with pytest.raises(ChumpError) as raised:
-        extract_assets(sample("kuid 393457 13"), assets[:1])
+        extract_assets(sample("wozek lxd2"), assets[:1])
     assert "is not" in str(raised.value)
 
 
@@ -395,15 +448,15 @@ def test_a_pack_named_cdp2_is_read_and_written_like_any_pack(tmp_path):
     file is called.
     """
     pack = tmp_path / "Content Dispatcher Pack.cdp2"
-    shutil.copyfile(sample("5st"), pack)
+    shutil.copyfile(sample("5kuids"), pack)
 
     listed = read_assets(pack)
 
     assert [asset.grid_row() for asset in listed] == [
-        asset.grid_row() for asset in read_assets(sample("5st"))
+        asset.grid_row() for asset in read_assets(sample("5kuids"))
     ]
     assert [packed for _asset, packed in extract_assets(pack)] == [
-        packed for _asset, packed in extract_assets(sample("5st"))
+        packed for _asset, packed in extract_assets(sample("5kuids"))
     ]
 
 
@@ -411,7 +464,7 @@ def test_a_file_that_is_not_a_pack_says_so_whatever_it_is_called(tmp_path):
     """The bytes decide, so an archive wearing the ``.cdp2`` name is refused."""
     target = tmp_path / "pack.cdp2"
     with zipfile.ZipFile(target, "w") as archive:
-        archive.writestr("5st.cdp", sample("5st").read_bytes())
+        archive.writestr("5kuids.cdp", sample("5kuids").read_bytes())
 
     with pytest.raises(ChumpError, match="is not a CDP file"):
         read_assets(target)
@@ -423,7 +476,7 @@ def test_a_file_that_is_not_a_pack_says_so_whatever_it_is_called(tmp_path):
 @pytest.fixture
 def one_asset():
     """A pack to extract, and its single asset."""
-    source = sample("kuid 393457 13")
+    source = sample("wozek lxd2")
     return source, read_assets(source)[0]
 
 

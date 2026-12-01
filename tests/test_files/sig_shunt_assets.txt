@@ -1,0 +1,4 @@
+<kuid:330374:1142> Sig AS mechanical shunting disc single elevated
+<kuid:330374:1143> Sig AS mechanical shunting disc single elevated RH
+<kuid:330374:1144> Sig AS mechanical shunting disc single elevated TC
+<kuid:330374:1145> Sig AS mechanical shunting disc single elevated TC RH

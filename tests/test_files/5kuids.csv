@@ -1,0 +1,6 @@
+KUID,Username,Kind,Class,Build,Region,Era,Description,Filename
+<kuid:303030:10091>,Al_trava_1,scenery,BH,1.0,SU,1950s,,5kuids.cdp
+<kuid:5699:3200131>,0wires 0 pylons cat bridge1,track,WX,1.3,RO,2000s,,5kuids.cdp
+<kuid:303030:10092>,Al_trava_2,scenery,BH,1.0,SU,1950s,,5kuids.cdp
+<kuid:5699:320014>,0wires 0 pylons cat bridge2,track,WX,1.3,RO,2000s,,5kuids.cdp
+<kuid:5699:223000>,1w ancor,track,WX,1.3,RO,2000s,,5kuids.cdp

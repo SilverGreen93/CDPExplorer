@@ -25,10 +25,20 @@ SAMPLES = Path(__file__).parent / "test_files"
 
 
 def assets_of(*stems: str) -> list[Asset]:
-    """Every asset of these sample packs, in the order the packs list them."""
+    """Every asset of these sample packs, in the order the packs list them.
+
+    The stem is the name the pack goes by, with the ending it carries: one of
+    the samples is a ``.cdp2``, which is a pack like the others.
+    """
     found: list[Asset] = []
     for stem in stems:
-        found.extend(read_assets(SAMPLES / f"{stem}.cdp"))
+        for suffix in (".cdp", ".cdp2"):
+            pack = SAMPLES / f"{stem}{suffix}"
+            if pack.is_file():
+                found.extend(read_assets(pack))
+                break
+        else:
+            raise AssertionError(f"no sample called {stem}")
     return found
 
 
@@ -36,7 +46,7 @@ def assets_of(*stems: str) -> list[Asset]:
 # writing a whole pack out
 # ---------------------------------------------------------------------------
 def test_every_asset_of_a_pack_becomes_a_file_of_its_own(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     report = extract_to(chosen, tmp_path)
 
     assert report.saved == len(chosen)
@@ -46,7 +56,7 @@ def test_every_asset_of_a_pack_becomes_a_file_of_its_own(tmp_path):
 
 
 def test_the_files_that_came_out_are_the_assets_that_went_in(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     extract_to(chosen, tmp_path)
 
     written = {asset.kuid_text for path in tmp_path.iterdir() for asset in read_assets(path)}
@@ -69,9 +79,9 @@ def test_a_pack_is_only_read_once_however_many_assets_come_out(tmp_path, monkeyp
         return real(source, assets)
 
     monkeypatch.setattr(extraction, "extract_assets", counting)
-    extract_to(assets_of("5st"), tmp_path)
+    extract_to(assets_of("5kuids"), tmp_path)
 
-    assert reads == [SAMPLES / "5st.cdp"]
+    assert reads == [SAMPLES / "5kuids.cdp"]
 
 
 def test_two_packs_are_read_once_each(tmp_path, monkeypatch):
@@ -85,20 +95,20 @@ def test_two_packs_are_read_once_each(tmp_path, monkeypatch):
         return real(source, assets)
 
     monkeypatch.setattr(extraction, "extract_assets", counting)
-    report = extract_to(assets_of("5st", "kuid 393457 13"), tmp_path)
+    report = extract_to(assets_of("5kuids", "wozek lxd2"), tmp_path)
 
-    assert reads == [SAMPLES / "5st.cdp", SAMPLES / "kuid 393457 13.cdp"]
+    assert reads == [SAMPLES / "5kuids.cdp", SAMPLES / "wozek lxd2.cdp"]
     assert report.saved == 6
 
 
 def test_the_report_says_what_happened_in_one_line(tmp_path):
-    chosen = assets_of("kuid 393457 13")
+    chosen = assets_of("wozek lxd2")
     assert extract_to(chosen, tmp_path).summary == "1 saved"
     assert extract_to(chosen, tmp_path, policy=SavePolicy.SKIP).summary == "0 saved, 1 skipped"
 
 
 def test_the_files_written_are_listed_in_the_order_the_pack_lists_them(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     report = extract_to(chosen, tmp_path)
     assert [path.name for path in report.written] == [
         f"{asset.kuid_text.strip('<>').replace(':', ' ')}.cdp" for asset in chosen
@@ -108,7 +118,7 @@ def test_the_files_written_are_listed_in_the_order_the_pack_lists_them(tmp_path)
 
 def test_the_output_folder_is_made_when_it_is_not_there(tmp_path):
     into = tmp_path / "a" / "deeper" / "folder"
-    assert extract_to(assets_of("kuid 393457 13"), into).saved == 1
+    assert extract_to(assets_of("wozek lxd2"), into).saved == 1
     assert into.is_dir()
 
 
@@ -123,7 +133,7 @@ def test_nothing_asked_for_writes_nothing(tmp_path):
 # ---------------------------------------------------------------------------
 def test_the_naming_the_style_asks_for_is_the_naming_that_happens(tmp_path):
     style = NameStyle(["username", "build", "KUID"], use_underscores=True)
-    extract_to(assets_of("kuid 393457 13"), tmp_path, style)
+    extract_to(assets_of("wozek lxd2"), tmp_path, style)
     assert [path.name for path in tmp_path.iterdir()] == [
         "wozek_lxd2_268_1.5_kuid_393457_13.cdp"
     ]
@@ -132,7 +142,7 @@ def test_the_naming_the_style_asks_for_is_the_naming_that_happens(tmp_path):
 def test_two_assets_never_end_up_written_over_each_others_name(tmp_path):
     """Naming by a part that is the same for both still leaves two files."""
     style = NameStyle(["username"])
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     for asset in chosen:
         asset.username = "the same thing"
     report = extract_to(chosen, tmp_path, style)
@@ -150,7 +160,7 @@ def test_two_assets_never_end_up_written_over_each_others_name(tmp_path):
     ids=["rename", "skip", "overwrite"],
 )
 def test_what_happens_to_a_file_that_is_already_there(tmp_path, policy, count):
-    chosen = assets_of("kuid 393457 13")
+    chosen = assets_of("wozek lxd2")
     extract_to(chosen, tmp_path, policy=policy)
     report = extract_to(chosen, tmp_path, policy=policy)
 
@@ -162,7 +172,7 @@ def test_what_happens_to_a_file_that_is_already_there(tmp_path, policy, count):
 
 
 def test_a_numbered_file_takes_the_first_number_that_is_free(tmp_path):
-    chosen = assets_of("kuid 393457 13")
+    chosen = assets_of("wozek lxd2")
     for _ in range(3):
         extract_to(chosen, tmp_path)
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -173,7 +183,7 @@ def test_a_numbered_file_takes_the_first_number_that_is_free(tmp_path):
 
 
 def test_a_skipped_asset_is_counted_and_not_written(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     extract_to(chosen, tmp_path)
     report = extract_to(chosen, tmp_path, policy=SavePolicy.SKIP)
     assert report.saved == 0
@@ -185,7 +195,7 @@ def test_a_skipped_asset_is_counted_and_not_written(tmp_path):
 # how a run reports itself, and how it is stopped
 # ---------------------------------------------------------------------------
 def test_progress_is_told_after_every_asset(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
     seen: list[tuple[int, int]] = []
     extract_to(chosen, tmp_path, progress=lambda done, total: seen.append((done, total)))
 
@@ -194,7 +204,7 @@ def test_progress_is_told_after_every_asset(tmp_path):
 
 
 def test_a_run_that_is_asked_to_stop_leaves_what_it_wrote(tmp_path):
-    chosen = assets_of("5st")
+    chosen = assets_of("5kuids")
 
     def after_two_files() -> bool:
         return len(list(tmp_path.iterdir())) >= 2
@@ -206,7 +216,7 @@ def test_a_run_that_is_asked_to_stop_leaves_what_it_wrote(tmp_path):
 
 
 def test_stopped_before_it_starts_writes_nothing(tmp_path):
-    report = extract_to(assets_of("5st"), tmp_path, stop=lambda: True)
+    report = extract_to(assets_of("5kuids"), tmp_path, stop=lambda: True)
     assert report.saved == 0
     assert list(tmp_path.iterdir()) == []
 
@@ -235,7 +245,7 @@ def test_a_file_that_cannot_be_written_is_reported_and_the_run_carries_on(tmp_pa
         return real(data, target, policy)
 
     monkeypatch.setattr(extraction, "write_asset", refusing)
-    report = extract_to(assets_of("5st"), tmp_path)
+    report = extract_to(assets_of("5kuids"), tmp_path)
 
     assert report.saved == 4
     assert len(report.problems) == 1

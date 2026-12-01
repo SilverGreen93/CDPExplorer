@@ -1,0 +1,5 @@
+<kuid:303030:10091> Al_trava_1
+<kuid:5699:3200131> 0wires 0 pylons cat bridge1
+<kuid:303030:10092> Al_trava_2
+<kuid:5699:320014> 0wires 0 pylons cat bridge2
+<kuid:5699:223000> 1w ancor

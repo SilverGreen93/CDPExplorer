@@ -31,8 +31,8 @@ From a terminal:
 ```
 pip install -e ".[gui]"
 cdpexplorer-gui                 # open the listing window
-cdpexplorer 5st.cdp             # extract the pack beside itself, list on stdout
-cdpexplorer 5st.cdp -n          # just list what is inside
+cdpexplorer 5kuids.cdp           # extract the pack beside itself, list on stdout
+cdpexplorer 5kuids.cdp -n        # just list what is inside
 ```
 
 Or, from a checkout, without installing anything (only needs Python 3.9+, and
@@ -40,7 +40,7 @@ PyQt6 for the window):
 
 ```
 python cdpexplorer_gui_entry.py
-python cdpexplorer_cli_entry.py 5st.cdp -n
+python cdpexplorer_cli_entry.py 5kuids.cdp -n
 ```
 
 Prebuilt Windows builds come as a portable zip and a per-user MSI; Linux gets
@@ -89,7 +89,7 @@ example: CDPExplorerCLI test.cdp --output D:\temp --details D:\temp\test.csv
 --kuids D:\temp\kuid_list.txt
 ```
 
-The default one-liner extracts: `cdpexplorer 5st.cdp` unpacks the pack into the
+The default one-liner extracts: `cdpexplorer 5kuids.cdp` unpacks the pack into the
 folder the pack is in and prints both listings on stdout.
 
 - The file named can be a `.cdp`, a `.cdp2` or a loose `.chump`: what a file is
@@ -99,16 +99,16 @@ folder the pack is in and prints both listings on stdout.
   which is what makes `cdpexplorer D:\trainz\packs\foo.cdp` do the obvious thing.
 - **`-d` / `-k`** are the two listings: the CSV table and the kuid list. A name
   writes a file, no name or `-` writes to stdout, `none` skips it. With neither
-  switch given, both go to stdout - so `cdpexplorer 5st.cdp -k -` is "kuids on
-  stdout", and `cdpexplorer 5st.cdp -k` means the same.
+  switch given, both go to stdout - so `cdpexplorer 5kuids.cdp -k -` is "kuids on
+  stdout", and `cdpexplorer 5kuids.cdp -k` means the same.
 - **`-l` / `--list`** is the third listing, the one the window's **Export Asset
   list...** writes: one line per asset, its kuid then the name a person calls it
   by - `<kuid:303030:10091> Al_trava_1`. Same three answers as the others, but
   it waits to be asked for, so an ordinary run does not end with a page of
-  names: `cdpexplorer 5st.cdp -n --list` says what is in the pack, and
+  names: `cdpexplorer 5kuids.cdp -n --list` says what is in the pack, and
   `--list assets.txt` puts the same in a file beside the CSV and the kuids.
 - **`-n`** lists and writes no asset files, which is what you want when the
-  listing is the point: `cdpexplorer 5st.cdp -n -d listing.csv`.
+  listing is the point: `cdpexplorer 5kuids.cdp -n -d listing.csv`.
   `--name-parts` decides what an extracted file is called, from `KUID`,
   `build`, `username` and `(none)`, in the order given, three parts at most.
   `--underscores` joins them with `_` instead of spaces, and `--kuid2` spells
@@ -125,14 +125,14 @@ folder the pack is in and prints both listings on stdout.
 - With no arguments at all it prints this help and stops.
 
 ```
-cdpexplorer 5st.cdp                                   # extract, list on stdout
-cdpexplorer 5st.cdp -n -d - -k -                      # look, write nothing
-cdpexplorer 5st.cdp -n --list                         # kuid and name, one line each
-cdpexplorer 5st.cdp -n -d listing.csv -k kuids.txt    # two files, no extracting
-cdpexplorer 5st.cdp -o D:\temp                        # extract to D:\temp
-cdpexplorer 5st.cdp --name-parts KUID,username --underscores
+cdpexplorer 5kuids.cdp                                 # extract, list on stdout
+cdpexplorer 5kuids.cdp -n -d - -k -                    # look, write nothing
+cdpexplorer 5kuids.cdp -n --list                       # kuid and name, one line each
+cdpexplorer 5kuids.cdp -n -d listing.csv -k kuids.txt  # two files, no extracting
+cdpexplorer 5kuids.cdp -o D:\temp                      # extract to D:\temp
+cdpexplorer 5kuids.cdp --name-parts KUID,username --underscores
       # kuid_303030_10091_Al_trava_1.cdp, kuid_5699_223000_1w_ancor.cdp, ...
-cdpexplorer 5st.cdp --name-parts username --on-existing overwrite
+cdpexplorer 5kuids.cdp --name-parts username --on-existing overwrite
       # 1w ancor.cdp, Al_trava_1.cdp, ...
 ```
 
@@ -252,8 +252,8 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, extract.py,
                                about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         378 tests
-tests/test_files/              sample .cdp files and their expected listings
+tests/                         385 tests
+tests/test_files/              sample packs (.cdp and .cdp2) and their expected listings
 build.py                       PyInstaller exes, dmg, deb, pkg.tar.zst
 installer/                     WiX v5 per-user MSI (Windows)
 hooks/                         PyInstaller hooks
@@ -279,13 +279,18 @@ pip install -e ".[test]"
 python -m pytest
 ```
 
-The samples in `tests/test_files` are ground truth: each `.cdp` is read and its
-assets compared to the `.csv` and `.txt` listings beside it, and the pack is
-written back out and compared byte for byte with the original.  Those files are
-kept byte-exact by `.gitattributes`, so don't let an editor rewrite them.
+The samples in `tests/test_files` are ground truth: each pack is read and its
+assets compared to the files beside it - the `.csv` listing, the `_kuids.txt`
+comma-separated kuid list and the `_assets.txt` one-line-per-asset list the old
+program wrote - and every asset is then extracted and read back out of the file
+it was written to.  Those expectation files are kept byte-exact by
+`.gitattributes`, so don't let an editor rewrite them.
 
-No `.cdp2` is kept in the repo, and none is needed: a real one is an ordinary
-pack under that name, so the tests make one by copying a sample and renaming it.
+One sample carries the other ending: `sig_shunt.cdp2` is four signals in a pack
+the game downloaded under that name, and it is an ordinary CHUMP pack underneath,
+which is what a real `.cdp2` turned out to be.  The container is decided by the
+first four bytes, never by the name, so the reader takes `.cdp2` wherever a file
+is accepted and the tests read that sample like any other.
 
 The GUI tests drive a real window off-screen - menus, sort orders, the filter
 box and its dropdown, both dialogs, drag and drop - so the window is covered

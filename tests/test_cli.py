@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from cdpexplorer import __version__
+from cdpexplorer.asset import COL_FILENAME
 from cdpexplorer.chump import read_assets
 from cdpexplorer.cli import main
 from cdpexplorer.export import asset_list_text
@@ -39,11 +40,21 @@ def rows(text: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+def expectation(name: str) -> str:
+    """One of the listing files beside the samples, as it stands on disk.
+
+    BOM off and line endings kept, because one of them was written by a program
+    that ended its last line and another did not.
+    """
+    with (SAMPLES / name).open("r", encoding="utf-8-sig", newline="") as stream:
+        return stream.read()
+
+
 # ---------------------------------------------------------------------------
 # the example from the plan
 # ---------------------------------------------------------------------------
 def test_the_plan_example_writes_all_three_outputs(tmp_path, capsys):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     out = tmp_path / "out"
     details = tmp_path / "test.csv"
     kuids = tmp_path / "kuids.txt"
@@ -72,7 +83,7 @@ def test_the_plan_example_writes_all_three_outputs(tmp_path, capsys):
 
 def test_the_extracted_assets_are_the_assets_of_the_pack(tmp_path):
     """Every file written reads back as the asset it was named for."""
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     out = tmp_path / "out"
     main([str(pack), "--output", str(out), "-q"])
 
@@ -85,7 +96,7 @@ def test_the_extracted_assets_are_the_assets_of_the_pack(tmp_path):
 # where the listings go
 # ---------------------------------------------------------------------------
 def test_a_listing_with_no_name_of_its_own_goes_to_stdout(tmp_path, capsys):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "--no-extract", "--details"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("KUID,Username,Kind")
@@ -95,7 +106,7 @@ def test_a_listing_with_no_name_of_its_own_goes_to_stdout(tmp_path, capsys):
 def test_a_switch_left_out_altogether_is_a_switch_with_no_name(tmp_path, capsys):
     """Both listings are asked for by default: they cost nothing and are the
     quickest way to see what is in a pack."""
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "-q"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("KUID,Username,Kind")
@@ -103,20 +114,20 @@ def test_a_switch_left_out_altogether_is_a_switch_with_no_name(tmp_path, capsys)
 
 
 def test_a_dash_is_another_way_of_naming_stdout(tmp_path, capsys):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "--details", "none", "--kuids", "-"]) == 0
     assert capsys.readouterr().out.strip() == "<kuid:393457:13>"
 
 
 def test_one_listing_can_be_left_out_of_the_way(tmp_path, capsys):
     """``none`` is how "just the kuid list" is said without a second row of text."""
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "--details", "none", "--kuids"]) == 0
     assert capsys.readouterr().out.strip() == "<kuid:393457:13>"
 
 
 def test_a_listing_written_to_a_folder_that_is_not_there_yet_makes_it(tmp_path, capsys):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     details = tmp_path / "deep" / "down" / "test.csv"
     assert main([str(pack), "-n", "--details", str(details), "--kuids", "none", "-q"]) == 0
     assert details.is_file()
@@ -125,19 +136,19 @@ def test_a_listing_written_to_a_folder_that_is_not_there_yet_makes_it(tmp_path, 
 
 def test_the_report_of_a_run_never_mixes_with_its_data(tmp_path, capsys):
     """The listings go to stdout where they were asked for; the progress goes to stderr."""
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     out = tmp_path / "out"
     details = tmp_path / "test.csv"
     assert main([str(pack), "--output", str(out), "--details", str(details), "--kuids", "none"]) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "5 assets read from 5st.cdp." in captured.err
+    assert "5 assets read from 5kuids.cdp." in captured.err
     assert "5 saved" in captured.err
 
 
 def test_the_asset_list_is_one_line_per_asset(capsys, tmp_path):
     """``--list`` is the window's Export Asset list: kuid, then the name."""
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "--list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
@@ -151,7 +162,7 @@ def test_the_asset_list_is_one_line_per_asset(capsys, tmp_path):
 
 def test_the_asset_list_is_the_same_words_the_window_writes(tmp_path):
     """One function behind both, so the two listings cannot drift apart."""
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     target = tmp_path / "assets.txt"
     given = [str(pack), "-n", "--details", "none", "--kuids", "none", "--list", str(target)]
     assert main(given) == 0
@@ -160,7 +171,7 @@ def test_the_asset_list_is_the_same_words_the_window_writes(tmp_path):
 
 
 def test_the_asset_list_goes_to_the_file_it_was_named(capsys, tmp_path):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     target = tmp_path / "assets.txt"
     assert main([str(pack), "-n", "-q", "--list", str(target)]) == 0
 
@@ -169,14 +180,14 @@ def test_the_asset_list_goes_to_the_file_it_was_named(capsys, tmp_path):
 
 
 def test_a_dash_with_the_asset_list_names_stdout(capsys, tmp_path):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "--list", "-"]) == 0
     assert capsys.readouterr().out.strip() == "<kuid:393457:13> wozek lxd2 268"
 
 
 def test_the_asset_list_is_not_there_until_it_is_asked_for(capsys, tmp_path):
     """The two older listings come by default; this one waits to be asked."""
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "-n", "-q"]) == 0
 
     lines = capsys.readouterr().out.splitlines()
@@ -186,7 +197,7 @@ def test_the_asset_list_is_not_there_until_it_is_asked_for(capsys, tmp_path):
 
 
 def test_the_asset_list_can_be_asked_for_by_itself(capsys, tmp_path):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "-n", "--details", "none", "--kuids", "none", "-l"]) == 0
 
     out = capsys.readouterr().out
@@ -200,15 +211,15 @@ def test_the_asset_list_can_be_asked_for_by_itself(capsys, tmp_path):
 def test_no_output_folder_means_beside_the_pack(tmp_path):
     nested = tmp_path / "nested"
     nested.mkdir()
-    pack = copy("kuid 393457 13.cdp", nested).rename(nested / "one.cdp")
+    pack = copy("wozek lxd2.cdp", nested).rename(nested / "one.cdp")
     assert main([str(pack), "-q", "--details", "none", "--kuids", "none"]) == 0
     assert sorted(path.name for path in nested.iterdir()) == ["kuid 393457 13.cdp", "one.cdp"]
 
 
 def test_a_run_can_list_without_taking_anything_out(tmp_path):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "--no-extract", "-q"]) == 0
-    assert [path.name for path in tmp_path.iterdir()] == ["5st.cdp"]
+    assert [path.name for path in tmp_path.iterdir()] == ["5kuids.cdp"]
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +228,7 @@ def test_a_run_can_list_without_taking_anything_out(tmp_path):
 def test_the_command_line_reads_a_pack_named_cdp2(tmp_path, capsys):
     """The pack named on the command line may carry the other ending."""
     pack = tmp_path / "Content Dispatcher Pack.cdp2"
-    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    shutil.copyfile(SAMPLES / "5kuids.cdp", pack)
 
     assert main([str(pack), "-n", "-q", "--details", "none", "--kuids", "none", "--list"]) == 0
 
@@ -229,7 +240,7 @@ def test_the_command_line_reads_a_pack_named_cdp2(tmp_path, capsys):
 
 def test_a_pack_named_cdp2_extracts_one_file_per_asset(tmp_path):
     pack = tmp_path / "pack.cdp2"
-    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    shutil.copyfile(SAMPLES / "5kuids.cdp", pack)
     out = tmp_path / "out"
 
     assert main([str(pack), "-q", "--output", str(out)]) == 0
@@ -240,12 +251,34 @@ def test_a_pack_named_cdp2_extracts_one_file_per_asset(tmp_path):
     assert sum(len(read_assets(path)) for path in written) == 5
 
 
+def test_the_cdp2_sample_gives_the_listings_written_beside_it(tmp_path, capsys):
+    """The sample that carries the other ending, against its expectation files.
+
+    ``sig_shunt.cdp2`` is a pack the game downloaded under that name, and the
+    three files next to it are what the old program made of it: the asset list,
+    the kuid list and the listing without the Filename column the grid does not
+    show.
+    """
+    pack = copy("sig_shunt.cdp2", tmp_path)
+    details = tmp_path / "details.csv"
+    kuids = tmp_path / "kuids.txt"
+
+    assert main([str(pack), "-n", "--details", str(details), "--kuids", str(kuids), "--list"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == expectation("sig_shunt_assets.txt").splitlines()
+    assert kuids.read_text(encoding="utf-8") == expectation("sig_shunt_kuids.txt")
+    written = rows(details.read_text(encoding="utf-8"))
+    assert [row[:COL_FILENAME] for row in written] == [
+        row[:COL_FILENAME] for row in rows(expectation("sig_shunt.csv"))
+    ]
+
+
 # ---------------------------------------------------------------------------
 # what the extracted files are called
 # ---------------------------------------------------------------------------
 def naming(tmp_path, *switches: str) -> list[str]:
     """One pack, extracted with these switches, and the names that came out."""
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     out = tmp_path / "out"
     assert main([str(pack), "-q", "--output", str(out), "--details", "none", "--kuids", "none", *switches]) == 0
     return sorted(path.name for path in out.iterdir())
@@ -270,7 +303,7 @@ def test_the_kuid2_form_carries_the_version(tmp_path):
 
 
 def test_a_part_nobody_can_name_is_an_error_before_anything_is_read(tmp_path, capsys):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     assert main([str(pack), "-q", "--name-parts", "colour,KUID"]) == 1
     err = capsys.readouterr().err
     assert "colour" in err
@@ -288,7 +321,7 @@ def test_only_the_first_three_parts_are_taken(tmp_path):
 # a file is already in the way
 # ---------------------------------------------------------------------------
 def test_running_twice_renames_the_second_set_by_default(tmp_path, capsys):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     out = tmp_path / "out"
     args = [str(pack), "-q", "--output", str(out), "--details", "none", "--kuids", "none"]
     main(args)
@@ -297,7 +330,7 @@ def test_running_twice_renames_the_second_set_by_default(tmp_path, capsys):
 
 
 def test_skipping_leaves_the_file_that_was_already_there(tmp_path):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     out = tmp_path / "out"
     args = [str(pack), "-q", "--output", str(out), "--details", "none", "--kuids", "none"]
     first = main(args)
@@ -307,7 +340,7 @@ def test_skipping_leaves_the_file_that_was_already_there(tmp_path):
 
 
 def test_overwriting_keeps_one_file(tmp_path):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     out = tmp_path / "out"
     args = [str(pack), "-q", "--output", str(out), "--details", "none", "--kuids", "none"]
     main(args)
@@ -316,7 +349,7 @@ def test_overwriting_keeps_one_file(tmp_path):
 
 
 def test_verbose_names_every_file_it_wrote(tmp_path, capsys):
-    pack = copy("kuid 393457 13.cdp", tmp_path)
+    pack = copy("wozek lxd2.cdp", tmp_path)
     assert main([str(pack), "--verbose", "--details", "none", "--kuids", "none"]) == 0
     err = capsys.readouterr().err
     assert "kuid 393457 13.cdp" in err
@@ -342,7 +375,7 @@ def test_a_pack_that_cannot_be_understood_says_which_pack(tmp_path, capsys):
 
 
 def test_a_listing_that_cannot_be_written_fails_the_run(tmp_path, capsys):
-    pack = copy("5st.cdp", tmp_path)
+    pack = copy("5kuids.cdp", tmp_path)
     somewhere = tmp_path / "listing.csv"
     somewhere.mkdir()  # a folder where a file was asked for
     assert main([str(pack), "-n", "--details", str(somewhere)]) == 1

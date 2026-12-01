@@ -58,6 +58,11 @@ from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 SAMPLES = Path(__file__).parent / "test_files"
 
 
+def expected_text(name: str) -> str:
+    """One of the listing files beside the samples, as it stands on disk."""
+    return (SAMPLES / name).read_text(encoding="utf-8-sig")
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """One application for the whole run: Qt lets there be only one."""
@@ -83,7 +88,7 @@ def window(qapp):
 @pytest.fixture
 def five_st(window):
     """A window with the five-asset sample already opened in it."""
-    window.open_path(str(SAMPLES / "5st.cdp"))
+    window.open_path(str(SAMPLES / "5kuids.cdp"))
     return window
 
 
@@ -217,7 +222,7 @@ def test_the_menus_hold_the_commands_the_old_program_had(window):
 def test_opening_a_pack_lists_every_asset_it_holds(five_st):
     assert five_st.table.rowCount() == 5
     assert five_st.lbl_count.text() == "5 assets."
-    assert "5 assets from 5st.cdp" in five_st.lbl_status.text()
+    assert "5 assets from 5kuids.cdp" in five_st.lbl_status.text()
 
 
 def test_the_columns_hold_what_the_pack_says(five_st):
@@ -243,7 +248,7 @@ def test_the_grid_has_no_filename_column(five_st):
 
 
 def test_opening_a_second_pack_adds_to_the_listing(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     assert five_st.table.rowCount() == 6
     assert five_st.lbl_count.text() == "6 assets."
 
@@ -260,7 +265,7 @@ def test_a_pack_that_cannot_be_read_says_why_and_lists_nothing(window, said, tmp
 
 
 def test_a_pack_named_on_the_command_line_is_opened_at_once(qapp):
-    win = CdpWindow([str(SAMPLES / "5st.cdp")])
+    win = CdpWindow([str(SAMPLES / "5kuids.cdp")])
     assert win.table.rowCount() == 5
     win.close()
 
@@ -279,7 +284,7 @@ def test_a_pack_that_cannot_be_understood_names_itself_in_the_complaint(five_st,
     4711" would leave a person guessing which file to go and look at.
     """
     broken = tmp_path / "half a pack.cdp"
-    broken.write_bytes((SAMPLES / "5st.cdp").read_bytes()[:1000])
+    broken.write_bytes((SAMPLES / "5kuids.cdp").read_bytes()[:1000])
 
     assert five_st.open_path(str(broken)) is False
 
@@ -289,7 +294,7 @@ def test_a_pack_that_cannot_be_understood_names_itself_in_the_complaint(five_st,
 
 
 def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
-    picks.choose = [str(SAMPLES / "5st.cdp")]
+    picks.choose = [str(SAMPLES / "5kuids.cdp")]
     window.add_files()
 
     assert window.table.rowCount() == 5
@@ -298,7 +303,7 @@ def test_the_open_dialog_adds_what_it_was_answered_with(window, picks):
 
 def test_the_open_dialog_offers_every_kind_at_once_first(window, picks):
     """One entry for anything the window reads, then each kind on its own."""
-    picks.choose = [str(SAMPLES / "5st.cdp")]
+    picks.choose = [str(SAMPLES / "5kuids.cdp")]
     window.add_files()
 
     entries = picks.asked[0][3].split(";;")
@@ -328,38 +333,38 @@ def test_nothing_chosen_in_the_add_dialog_changes_nothing(window, picks):
 
 
 def test_a_file_can_be_dropped_on_the_window(window):
-    window.dropEvent(dropped(window, SAMPLES / "5st.cdp"))
+    window.dropEvent(dropped(window, SAMPLES / "5kuids.cdp"))
     assert window.table.rowCount() == 5
 
 
 def test_two_files_can_be_dropped_at_once(window):
-    window.dropEvent(dropped(window, SAMPLES / "5st.cdp", SAMPLES / "kuid 393457 13.cdp"))
+    window.dropEvent(dropped(window, SAMPLES / "5kuids.cdp", SAMPLES / "wozek lxd2.cdp"))
     assert window.table.rowCount() == 6
 
 
 def test_dropping_something_that_is_not_a_pack_does_nothing(window, five_st):
-    window.dropEvent(dropped(window, SAMPLES / "5st.csv"))
+    window.dropEvent(dropped(window, SAMPLES / "5kuids.csv"))
     assert five_st.table.rowCount() == 5
 
 
-def test_a_pack_named_cdp2_can_be_dropped_on_the_window(window, tmp_path):
+def test_a_pack_named_cdp2_can_be_dropped_on_the_window(window):
     """A .cdp2 is a pack like any other, wherever it arrived from."""
-    pack = tmp_path / "dropped.cdp2"
-    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    window.dropEvent(dropped(window, SAMPLES / "sig_shunt.cdp2"))
 
-    window.dropEvent(dropped(window, pack))
-
-    assert window.table.rowCount() == 5
+    assert window.table.rowCount() == 4
+    assert window.lbl_status.text() == "4 assets from sig_shunt.cdp2."
 
 
 def test_a_pack_named_cdp2_opens_like_a_pack_named_cdp(window, tmp_path):
     """A pack carrying the .cdp2 ending is a pack, and reads as one.
 
     This is the shape a real .cdp2 turned out to be: an ordinary CDP file under
-    that name, so what matters is that the window takes the name at all.
+    that name, so what matters is that the window takes the name at all - which
+    is said here by putting one pack under the other ending rather than by
+    trusting the sample that came that way.
     """
     pack = tmp_path / "Content Dispatcher Pack.cdp2"
-    shutil.copyfile(SAMPLES / "5st.cdp", pack)
+    shutil.copyfile(SAMPLES / "5kuids.cdp", pack)
 
     window.open_path(str(pack))
 
@@ -378,52 +383,69 @@ def test_close_all_empties_the_listing(five_st):
 # a pack named .cdp2, opened in the window
 # ---------------------------------------------------------------------------
 @pytest.fixture
-def named_cdp2(window, tmp_path):
-    """A window with one sample opened under the ``.cdp2`` ending.
+def named_cdp2(window):
+    """A window with the ``sig_shunt.cdp2`` sample opened in it.
 
-    The pack sits in a folder of its own, so a test can watch the folder it
-    extracts into without the pack turning up in it.
+    That pack is a real ``.cdp2`` - four signals in a pack the game downloaded
+    under that ending - so the window is reading a name it did not choose and a
+    pack it did not write.
     """
-    packs = tmp_path / "packs"
-    packs.mkdir()
-    pack = packs / "five samples.cdp2"
-    shutil.copyfile(SAMPLES / "5st.cdp", pack)
-    window.open_path(str(pack))
+    window.open_path(str(SAMPLES / "sig_shunt.cdp2"))
     return window
 
 
 def test_a_pack_named_cdp2_lists_what_it_holds(named_cdp2):
-    assert named_cdp2.table.rowCount() == 5
-    assert named_cdp2.lbl_count.text() == "5 assets."
-    assert named_cdp2.table.item(0, 0).text() == "<kuid:303030:10091>"
-    assert named_cdp2.table.item(4, 1).text() == "1w ancor"
+    assert named_cdp2.table.rowCount() == 4
+    assert named_cdp2.lbl_count.text() == "4 assets."
+    assert named_cdp2.table.item(0, 0).text() == "<kuid:330374:1142>"
+    assert named_cdp2.table.item(3, 1).text() == "Sig AS mechanical shunting disc single elevated TC RH"
+
+
+def test_a_pack_named_cdp2_fills_the_columns_the_way_a_pack_does(named_cdp2):
+    """The tags behind the columns are the same tags, whatever the ending is."""
+    row = [named_cdp2.table.item(1, column).text() for column in range(7)]
+    assert row == [
+        "<kuid:330374:1143>",
+        "Sig AS mechanical shunting disc single elevated RH",
+        "mosignal",
+        "WA",
+        "2.8",
+        "uk",
+        "",
+    ]
+    assert named_cdp2.table.item(1, 7).text().startswith("A mechanical shunting disc signal")
 
 
 def test_the_tree_holds_a_pack_named_cdp2_as_one_branch(named_cdp2):
-    pack = branch(named_cdp2, "five samples.cdp2")
+    pack = branch(named_cdp2, "sig_shunt.cdp2")
 
     assert pack is not None
-    assert pack.childCount() == 5
+    assert [text_of(pack.child(row)) for row in range(pack.childCount())] == [
+        "<kuid:330374:1142>",
+        "<kuid:330374:1143>",
+        "<kuid:330374:1144>",
+        "<kuid:330374:1145>",
+    ]
 
 
 def test_a_pack_named_cdp2_can_be_filtered_and_narrowed(named_cdp2):
-    named_cdp2.filter_bar.filter_field.setText("track")
-    assert named_cdp2.lbl_count.text() == "3 of 5 assets."
+    named_cdp2.filter_bar.filter_field.setText("RH")
+    assert named_cdp2.lbl_count.text() == "2 of 4 assets."
 
-    named_cdp2.file_tree.setCurrentItem(branch(named_cdp2, "five samples.cdp2"))
-    assert named_cdp2.lbl_count.text() == "3 of 5 assets."
+    named_cdp2.file_tree.setCurrentItem(branch(named_cdp2, "sig_shunt.cdp2"))
+    assert named_cdp2.lbl_count.text() == "2 of 4 assets."
 
 
 def test_an_asset_of_a_pack_named_cdp2_comes_out_as_a_cdp_file(named_cdp2, picks, tmp_path):
     """What comes out is a CDP file, whatever the pack was called."""
     named_cdp2.table.clearSelection()
-    named_cdp2.table.selectRow(4)
-    picks.choose = [str(tmp_path / "anchor.cdp")]
+    named_cdp2.table.selectRow(2)
+    picks.choose = [str(tmp_path / "signal.cdp")]
 
     named_cdp2._extract_these()
 
-    written = tmp_path / "anchor.cdp"
-    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:5699:223000>"]
+    written = tmp_path / "signal.cdp"
+    assert [asset.kuid_text for asset in read_assets(written)] == ["<kuid:330374:1144>"]
 
 
 def test_an_asset_named_with_a_cdp2_answer_is_written_as_a_cdp(named_cdp2, picks, tmp_path):
@@ -437,6 +459,19 @@ def test_an_asset_named_with_a_cdp2_answer_is_written_as_a_cdp(named_cdp2, picks
     named_cdp2._extract_these()
 
     assert [path.name for path in out.iterdir()] == ["one.cdp"]
+
+
+def test_the_lists_copied_from_a_cdp2_match_the_files_beside_it(named_cdp2, qapp):
+    """The two whole-listing copies, against what the old program wrote here.
+
+    Clipboard lines are compared as lines: the asset list on the clipboard ends
+    the way this system writes, the file was written by something else.
+    """
+    named_cdp2.copy_kuid_list()
+    assert qapp.clipboard().text() == expected_text("sig_shunt_kuids.txt")
+
+    named_cdp2.copy_asset_list()
+    assert qapp.clipboard().text().splitlines() == expected_text("sig_shunt_assets.txt").splitlines()
 
 
 # ---------------------------------------------------------------------------
@@ -544,7 +579,7 @@ def test_the_clear_button_empties_the_box_and_the_filter(five_st, qapp):
 def test_the_filter_survives_adding_another_file(five_st):
     """New rows fall under the filter that is already written in the box."""
     five_st.filter_bar.filter_field.setText("scenery")
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))  # a bogey
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))  # a bogey
     assert five_st.lbl_count.text() == "2 of 6 assets."
 
 
@@ -552,7 +587,7 @@ def test_clearing_the_listing_keeps_the_filter_written_in_the_box(five_st):
     five_st.filter_bar.filter_field.setText("track")
     five_st.close_all()
     assert five_st.filter_bar.filter_field.text() == "track"
-    five_st.open_path(str(SAMPLES / "5st.cdp"))
+    five_st.open_path(str(SAMPLES / "5kuids.cdp"))
     assert five_st.lbl_count.text() == "3 of 5 assets."
 
 
@@ -576,16 +611,16 @@ def test_the_tree_indents_its_levels_by_half_what_the_style_asks(window):
 
 
 def test_every_opened_file_hangs_under_the_root_in_the_order_it_was_opened(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     root = five_st.file_tree.topLevelItem(0)
     assert [text_of(root.child(i)) for i in range(root.childCount())] == [
-        "5st.cdp",
-        "kuid 393457 13.cdp",
+        "5kuids.cdp",
+        "wozek lxd2.cdp",
     ]
 
 
 def test_each_file_branch_holds_its_assets_by_kuid(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     bogey_branch = five_st.file_tree.topLevelItem(0).child(1)
     assert [text_of(bogey_branch.child(i)) for i in range(bogey_branch.childCount())] == [
         "<kuid:393457:13>"
@@ -601,7 +636,7 @@ def test_each_file_branch_holds_its_assets_by_kuid(five_st):
 
 
 def test_an_asset_branch_holds_its_folders_and_files_in_the_packs_order(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     asset_branch = five_st.file_tree.topLevelItem(0).child(1).child(0)
     names = [text_of(asset_branch.child(i)) for i in range(asset_branch.childCount())]
     assert names == [
@@ -632,7 +667,7 @@ def test_the_tree_empties_with_the_listing(five_st):
 
 def test_picking_an_assets_kuid_in_the_tree_selects_its_row(five_st):
     root = five_st.file_tree.topLevelItem(0)
-    kuid_item = root.child(0).child(2)  # 5st.cdp, <kuid:303030:10092>
+    kuid_item = root.child(0).child(2)  # 5kuids.cdp, <kuid:303030:10092>
     assert kuid_item.text(0) == "<kuid:303030:10092>"
     five_st.file_tree.itemClicked.emit(kuid_item, 0)
     assert five_st.table.current_asset().kuid_text == "<kuid:303030:10092>"
@@ -666,8 +701,8 @@ def test_the_two_boxes_say_which_half_of_the_window_each_one_reads(window):
 
 
 def test_the_files_filter_hides_the_file_it_does_not_name(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
-    five_st.tree_filter_bar.filter_field.setText("5st")
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
+    five_st.tree_filter_bar.filter_field.setText("5kuids")
     root = five_st.file_tree.topLevelItem(0)
     assert not root.child(0).isHidden()
     assert root.child(1).isHidden()
@@ -675,7 +710,7 @@ def test_the_files_filter_hides_the_file_it_does_not_name(five_st):
 
 
 def test_naming_a_file_inside_an_asset_keeps_the_branch_to_it(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     five_st.tree_filter_bar.filter_field.setText("lxd2_shadow.im")
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     shadow = bogey.child(0)
@@ -687,7 +722,7 @@ def test_naming_a_file_inside_an_asset_keeps_the_branch_to_it(five_st):
 
 
 def test_naming_a_folder_keeps_everything_hanging_under_it(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     five_st.tree_filter_bar.filter_field.setText("lxd2_shadow")
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     assert visible(bogey) == ["lxd2_shadow"]
@@ -705,7 +740,7 @@ def test_the_files_filter_hides_a_whole_asset_that_is_not_named(five_st):
 
 
 def test_clearing_the_files_filter_bring_back_the_branches_as_they_were_opened(five_st):
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     bogey = five_st.file_tree.topLevelItem(0).child(1).child(0)
     bogey.setExpanded(True)  # opened by hand
     five_st.tree_filter_bar.filter_field.setText("black.tga")
@@ -717,8 +752,8 @@ def test_clearing_the_files_filter_bring_back_the_branches_as_they_were_opened(f
 
 
 def test_the_files_filter_applies_to_a_file_opened_after_it_was_written(five_st):
-    five_st.tree_filter_bar.filter_field.setText("kuid 393457")
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.tree_filter_bar.filter_field.setText("wozek")
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     root = five_st.file_tree.topLevelItem(0)
     assert root.child(0).isHidden()
     assert not root.child(1).isHidden()
@@ -737,7 +772,7 @@ def test_the_files_filter_leaves_the_listing_alone(five_st):
 @pytest.fixture
 def two_packs(five_st):
     """A window with both samples open: the listing has six assets, two files."""
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     assert five_st.lbl_count.text() == "6 assets."
     return five_st
 
@@ -757,15 +792,15 @@ def picked(window, item):
 
 
 def test_picking_a_file_shows_only_that_files_assets(two_packs):
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     assert two_packs.lbl_count.text() == "5 of 6 assets."
     for row in range(two_packs.table.rowCount()):
         if not two_packs.table.isRowHidden(row):
-            assert two_packs.table.asset_at(row).source.name == "5st.cdp"
+            assert two_packs.table.asset_at(row).source.name == "5kuids.cdp"
 
 
 def test_picking_the_other_file_shows_the_other_assets(two_packs):
-    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
+    picked(two_packs, branch(two_packs, "wozek lxd2.cdp"))
     assert two_packs.lbl_count.text() == "1 of 6 assets."
     shown = [
         two_packs.table.asset_at(row).kuid_text
@@ -776,12 +811,12 @@ def test_picking_the_other_file_shows_the_other_assets(two_packs):
 
 
 def test_picking_anything_under_a_file_narrows_to_that_file(two_packs):
-    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    bogey = branch(two_packs, "wozek lxd2.cdp").child(0)
     picked(two_packs, bogey)  # the kuid itself
     assert two_packs.lbl_count.text() == "1 of 6 assets."
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     assert two_packs.lbl_count.text() == "5 of 6 assets."
-    folder = branch(two_packs, "5st.cdp").child(1).child(0)  # the "b" folder
+    folder = branch(two_packs, "5kuids.cdp").child(1).child(0)  # the "b" folder
     assert folder.text(0) == "b"
     picked(two_packs, folder)
     assert two_packs.lbl_count.text() == "5 of 6 assets."
@@ -790,15 +825,15 @@ def test_picking_anything_under_a_file_narrows_to_that_file(two_packs):
 
 
 def test_picking_the_root_shows_every_opened_file_again(two_packs):
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     picked(two_packs, two_packs.file_tree.topLevelItem(0))
     assert two_packs.lbl_count.text() == "6 assets."
     assert not any(two_packs.table.isRowHidden(row) for row in range(6))
 
 
 def test_picking_a_file_says_so_in_the_status_line(two_packs):
-    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
-    assert two_packs.lbl_status.text() == "Showing only the assets from kuid 393457 13.cdp."
+    picked(two_packs, branch(two_packs, "wozek lxd2.cdp"))
+    assert two_packs.lbl_status.text() == "Showing only the assets from wozek lxd2.cdp."
     picked(two_packs, two_packs.file_tree.topLevelItem(0))
     assert two_packs.lbl_status.text() == "Showing all opened files."
 
@@ -806,36 +841,36 @@ def test_picking_a_file_says_so_in_the_status_line(two_packs):
 def test_a_picked_file_and_a_written_filter_narrow_the_listing_together(two_packs):
     two_packs.filter_bar.filter_field.setText("track")
     assert two_packs.lbl_count.text() == "3 of 6 assets."
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     assert two_packs.lbl_count.text() == "3 of 6 assets."
-    picked(two_packs, branch(two_packs, "kuid 393457 13.cdp"))
+    picked(two_packs, branch(two_packs, "wozek lxd2.cdp"))
     assert two_packs.lbl_count.text() == "0 of 6 assets."
     two_packs.filter_bar.filter_field.setText("bogey")
     assert two_packs.lbl_count.text() == "1 of 6 assets."
 
 
 def test_a_picked_file_survives_a_sort(two_packs):
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     two_packs.table.sortItems(1)
     assert two_packs.lbl_count.text() == "5 of 6 assets."
 
 
 def test_opening_a_file_bring_back_the_whole_listing(two_packs):
     """The pack just opened is the one the eyes want, so nothing is shut out."""
-    picked(two_packs, branch(two_packs, "5st.cdp"))
-    two_packs.open_path(str(SAMPLES / "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
+    two_packs.open_path(str(SAMPLES / "5kuids.cdp"))
     assert two_packs.lbl_count.text() == "11 assets."
 
 
 def test_close_all_forgets_the_picked_file(two_packs):
-    picked(two_packs, branch(two_packs, "5st.cdp"))
+    picked(two_packs, branch(two_packs, "5kuids.cdp"))
     two_packs.close_all()
-    two_packs.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    two_packs.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     assert two_packs.lbl_count.text() == "1 assets."
 
 
 def test_picking_an_asset_selects_its_row_in_the_narrowed_listing(two_packs):
-    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    bogey = branch(two_packs, "wozek lxd2.cdp").child(0)
     picked(two_packs, bogey)
     assert two_packs.table.current_asset().kuid_text == "<kuid:393457:13>"
     assert two_packs.lbl_count.text() == "1 of 6 assets."
@@ -889,7 +924,7 @@ def test_a_double_click_on_a_row_opens_that_asset_s_branch(five_st, qapp, picks)
 
 def test_a_double_click_opens_the_folders_under_the_asset_as_well(five_st, qapp):
     """A folder shut inside the asset is opened too, not just the asset."""
-    five_st.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    five_st.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     bogey = kuid_branch(five_st, "<kuid:393457:13>")
     folder = bogey.child(0)
     assert text_of(folder) == "lxd2_shadow"
@@ -907,7 +942,7 @@ def test_a_double_click_opens_the_branch_of_the_pack_the_row_came_from(two_packs
 
     opened = two_packs.file_tree.currentItem()
     assert text_of(opened) == "<kuid:393457:13>"
-    assert text_of(opened.parent()) == "kuid 393457 13.cdp"
+    assert text_of(opened.parent()) == "wozek lxd2.cdp"
 
 
 def test_a_double_click_leaves_the_listing_as_it_was(two_packs, qapp):
@@ -1174,7 +1209,7 @@ def test_a_cancelled_folder_dialog_starts_nothing(five_st, picks, tmp_path):
 def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_path, said):
     """A pack listed a moment ago can be deleted before its assets are written."""
     copy = tmp_path / "copy.cdp"
-    copy.write_bytes((SAMPLES / "5st.cdp").read_bytes())
+    copy.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
     window.open_path(str(copy))
     copy.unlink()
 
@@ -1496,7 +1531,7 @@ def test_the_menu_of_several_assets_extracts_each_to_the_folder_chosen(
 
 def test_a_file_branch_offers_the_listing_s_items(two_packs, monkeypatch, qapp):
     on_screen(two_packs, qapp)
-    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5st.cdp")), monkeypatch)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5kuids.cdp")), monkeypatch)
     assert list(items) == MANY
 
 
@@ -1504,7 +1539,7 @@ def test_a_file_branch_works_on_that_file_s_assets_only(
     two_packs, monkeypatch, qapp
 ):
     on_screen(two_packs, qapp)
-    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5st.cdp")), monkeypatch)
+    items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, branch(two_packs, "5kuids.cdp")), monkeypatch)
     press(items, "Copy KUID list")
 
     assert qapp.clipboard().text().count(",") == 4
@@ -1521,7 +1556,7 @@ def test_a_file_branch_offers_the_listing_s_items_whatever_it_holds(
     rule - one row picked out, or a run of them - is left alone.
     """
     on_screen(two_packs, qapp)
-    one_asset = branch(two_packs, "kuid 393457 13.cdp")
+    one_asset = branch(two_packs, "wozek lxd2.cdp")
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, one_asset), monkeypatch)
 
     assert list(items) == MANY
@@ -1537,7 +1572,7 @@ def test_a_file_branch_extracts_to_a_folder_even_for_one_asset(
     """The item that was pressed asked for a folder, so a folder it gets."""
     on_screen(two_packs, qapp)
     picks.choose = [str(tmp_path)]
-    one_asset = branch(two_packs, "kuid 393457 13.cdp")
+    one_asset = branch(two_packs, "wozek lxd2.cdp")
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, one_asset), monkeypatch)
 
     press(items, "Extract as individual CDPs...")
@@ -1549,7 +1584,7 @@ def test_a_file_branch_extracts_to_a_folder_even_for_one_asset(
 
 def test_the_root_of_a_single_asset_pack_offers_the_listing_s_items(window, monkeypatch, qapp):
     """The root stands for every open pack, however little they hold."""
-    window.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    window.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     on_screen(window, qapp)
     root = window.file_tree.topLevelItem(0)
     items = menu_of(window, window.file_tree, branch_point(window, root), monkeypatch)
@@ -1562,7 +1597,7 @@ def test_one_row_of_a_single_asset_pack_still_asks_for_one_file(
     window, monkeypatch, qapp, picks, tmp_path
 ):
     """The grid keeps its own rule: a row picked out is one asset's items."""
-    window.open_path(str(SAMPLES / "kuid 393457 13.cdp"))
+    window.open_path(str(SAMPLES / "wozek lxd2.cdp"))
     on_screen(window, qapp)
     picks.choose = [str(tmp_path / "loose.cdp")]
 
@@ -1585,7 +1620,7 @@ def test_the_root_works_on_every_opened_file(two_packs, monkeypatch, qapp):
 
 def test_an_asset_branch_offers_that_asset_s_items(two_packs, monkeypatch, qapp):
     on_screen(two_packs, qapp)
-    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    bogey = branch(two_packs, "wozek lxd2.cdp").child(0)
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
     assert list(items) == ONE
     press(items, "Copy KUID")
@@ -1594,7 +1629,7 @@ def test_an_asset_branch_offers_that_asset_s_items(two_packs, monkeypatch, qapp)
 
 def test_a_folder_inside_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
     on_screen(two_packs, qapp)
-    shadow = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0)
+    shadow = branch(two_packs, "wozek lxd2.cdp").child(0).child(0)
     assert shadow.text(0) == "lxd2_shadow"
     no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, shadow), monkeypatch)
 
@@ -1602,7 +1637,7 @@ def test_a_folder_inside_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp
 def test_one_file_of_an_asset_brings_up_no_menu(two_packs, monkeypatch, qapp):
     """A texture is part of an asset, never an asset of its own."""
     on_screen(two_packs, qapp)
-    texture = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0).child(1)
+    texture = branch(two_packs, "wozek lxd2.cdp").child(0).child(0).child(1)
     assert texture.text(0) == "black.texture.txt"
     no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
 
@@ -1612,10 +1647,10 @@ def test_a_click_on_an_asset_file_leaves_the_selection_where_it_was(
 ):
     """Nothing was asked, so nothing on screen moves either."""
     on_screen(two_packs, qapp)
-    two_packs.file_tree.setCurrentItem(branch(two_packs, "5st.cdp"))
-    texture = branch(two_packs, "kuid 393457 13.cdp").child(0).child(0).child(1)
+    two_packs.file_tree.setCurrentItem(branch(two_packs, "5kuids.cdp"))
+    texture = branch(two_packs, "wozek lxd2.cdp").child(0).child(0).child(1)
     no_menu_at(two_packs, two_packs.file_tree, branch_point(two_packs, texture), monkeypatch)
-    assert two_packs.file_tree.currentItem().text(0) == "5st.cdp"
+    assert two_packs.file_tree.currentItem().text(0) == "5kuids.cdp"
 
 
 def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
@@ -1626,7 +1661,7 @@ def test_a_branch_still_works_on_an_asset_filtered_out_of_the_listing(
     two_packs.filter_bar.filter_field.setText("track")
     assert two_packs.lbl_count.text() == "3 of 6 assets."
 
-    bogey = branch(two_packs, "kuid 393457 13.cdp").child(0)
+    bogey = branch(two_packs, "wozek lxd2.cdp").child(0)
     items = menu_of(two_packs, two_packs.file_tree, branch_point(two_packs, bogey), monkeypatch)
     press(items, "Copy KUID")
     assert qapp.clipboard().text() == "<kuid:393457:13>"
@@ -1764,7 +1799,7 @@ def test_a_branch_shows_its_own_items_while_the_listing_points_at_one(
         )
 
     monkeypatch.setattr(QMenu, "exec", look_while_open)
-    five_st._tree_menu(branch_point(five_st, branch(five_st, "5st.cdp")))
+    five_st._tree_menu(branch_point(five_st, branch(five_st, "5kuids.cdp")))
 
     assert on_show == [[True] * len(MANY)]
 
