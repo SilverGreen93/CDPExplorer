@@ -56,17 +56,19 @@ def test_every_known_setting_has_a_default(where):
     assert settings.file_name_pattern == DEFAULT_PATTERN
     assert settings.use_underscores is False
     assert settings.use_kuid2 is False
-    assert settings.resolve_authors is False
+    assert settings.resolve_authors is True, "the one tick that starts open"
 
 
-def test_the_author_names_are_not_asked_for_until_somebody_asks(where):
-    """The one setting that reaches out of the program starts closed."""
+def test_the_first_run_asks_and_a_person_can_stop_it(where):
+    """The names are looked up from the first run, until somebody says otherwise."""
     settings = Settings(where)
-    settings.resolve_authors = True
-    assert Settings(where).resolve_authors is True
+    assert settings.resolve_authors is True
 
     settings.resolve_authors = False
     assert Settings(where).resolve_authors is False
+
+    settings.resolve_authors = True
+    assert Settings(where).resolve_authors is True
 
 
 @pytest.mark.parametrize(

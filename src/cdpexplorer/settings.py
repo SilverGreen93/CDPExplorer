@@ -47,9 +47,11 @@ _DEFAULTS = {
     # name an asset by its kuid2 form, which carries the version too
     "file_use_kuid2": False,
     # ask Auran what account each author id belongs to, and remember the answers
-    # in local_assets.tdx; off by default, because it is the one setting that
-    # reaches out of the program
-    "resolve_authors": False,
+    # in local_assets.tdx; the one setting that starts open, because the Author
+    # column is there to be read and a first run that shows only numbers looks
+    # broken.  A person who would rather nothing was asked closes it, and that is
+    # remembered like everything else
+    "resolve_authors": True,
     # the main window's size, so it opens as big as it was left: the size it
     # had when it was not maximized, whichever way it was closed
     "window_width": 0,

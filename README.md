@@ -212,14 +212,15 @@ menu item asks for it.
   user id half of its kuid with a `#` in front, so `<kuid:474195:10010>` is
   `#474195`. Two assets by the same maker have the same author, whatever their
   kuids and versions say. It is a column like any other, so it is on screen,
-  in the "Apply on" dropdown, in the copied rows and in a saved CSV. Turn on
-  `Resolve Author IDs to account names` in Settings... and the numbers become the
-  account names behind them - `VVMM` instead of `#474195` - asked from Auran one
-  id at a time in the background, and remembered in `local_assets.tdx` next to
-  the settings file so the same account is never asked about twice. An id the
-  server has no account for keeps its number, and nothing is asked at all until
-  you ask for it. Four ids need no asking whatever the setting says, because they
-  were never accounts: `#0` is an asset with nobody written after it and shows as
+  in the "Apply on" dropdown, in the copied rows and in a saved CSV. The numbers
+  become the account names behind them - `VVMM` instead of `#474195` - asked from
+  Auran one id at a time in the background and remembered in `local_assets.tdx`
+  next to the settings file so the same account is never asked about twice. That
+  asking is on from the first run, since a column of nothing but numbers looks
+  broken, and `Resolve Author IDs to account names` in Settings... is the tick
+  that closes it off. An id the server has no account for keeps its number. Four
+  ids need no asking whatever the setting says, because they were never accounts:
+  `#0` is an asset with nobody written after it and shows as
   `-`, `#-2` is Trainz's own word for a maker it does not know and shows as
   `unknown`, and any other negative id - `#-1` on every built-in asset, and the
   overflowed id a broken kuid carries - shows as `Auran`. The format of that
@@ -308,8 +309,10 @@ menu item asks for it.
   settings file, so an account once looked up is never asked about again. The box
   says how many names that file holds, and *Clear the cache* empties it: the
   button only promises, and the file is deleted when OK is pressed, like
-  everything else in the box. With the setting off, which is how it starts, no
-  request is made and every author stays a number. The asking never takes the bar
+  everything else in the box. This is the one tick that is on before anybody
+  touches it: on a first run the names are looked up by themselves, and closing
+  it is what makes no request at all and leaves every author a number until the
+  tick is opened again. The asking never takes the bar
   or *Cancel* in the status line: reading packs and extracting assets stay the
   two jobs you might want to stop, and the names wait for the status line to be
   free before saying anything.

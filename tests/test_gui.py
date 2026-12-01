@@ -97,9 +97,16 @@ def qapp():
 
 @pytest.fixture(autouse=True)
 def settings_folder(monkeypatch, tmp_path_factory):
-    """The folder the program keeps its own files in, moved to a scratch folder."""
+    """The folder the program keeps its own files in, moved to a scratch folder.
+
+    The author lookup is also closed for the run: it is the one setting that
+    starts open, and a test that opens a pack has no business asking Auran
+    anything.  The tests about names turn it back on themselves, and the default
+    is what tests/test_settings.py pins down.
+    """
     folder = tmp_path_factory.mktemp("settings")
     monkeypatch.setattr(kept, "config_dir", lambda: folder)
+    monkeypatch.setitem(kept._DEFAULTS, "resolve_authors", False)
     return folder
 
 
