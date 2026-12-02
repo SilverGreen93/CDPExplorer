@@ -75,7 +75,7 @@ from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .statistics import StatisticsDialog, asset_matches
-from .table import AssetTable
+from .table import DUPLICATE_BY_KUID, DUPLICATE_BY_VERSIONS, AssetTable
 from .tree import (
     ASSET_FILE_ROLE,
     ASSET_FOLDER_ROLE,
@@ -303,6 +303,12 @@ class CdpWindow(QMainWindow):
         tools_menu = self.menuBar().addMenu("&Tools")
         self._add(tools_menu, "&Statistics...", None, self.show_statistics)
         self._add(tools_menu, "Find duplicate assets", None, self.find_duplicate_assets)
+        self._add(
+            tools_menu,
+            "Find assets with multiple versions",
+            None,
+            self.find_multiple_versions,
+        )
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
@@ -1673,17 +1679,46 @@ class CdpWindow(QMainWindow):
 
     def find_duplicate_assets(self) -> None:
         """Tools menu: list every asset whose kuid another open asset uses."""
-        assets = self._whole_listing("find duplicates among")
-        if not assets:
+        self._list_repeats(
+            DUPLICATE_BY_KUID,
+            "find duplicates among",
+            "Showing {} assets with duplicate kuids.",
+            "No duplicate kuids found.",
+        )
+
+    def find_multiple_versions(self) -> None:
+        """Tools menu: list every asset open in more than one version.
+
+        A class of kuid is one asset with its version number taken off, so
+        `<kuid:123:1234>` beside `<kuid2:123:1234:2>`, or `<kuid2:333:444:6>`
+        beside `<kuid:333:444:127>`, is one asset with several versions.  Two
+        copies of one version are not: the first command lists those.
+        """
+        self._list_repeats(
+            DUPLICATE_BY_VERSIONS,
+            "find versions among",
+            "Showing {} assets with more than one version.",
+            "No assets with multiple versions found.",
+        )
+
+    def _list_repeats(
+        self, by: str, asking: str, shown_saying: str, none_saying: str
+    ) -> None:
+        """Tools menu: list the open assets that come more than once.
+
+        ``by`` says what makes an asset come more than once - one kuid two
+        assets use, or one class of kuid met in two versions - and the two
+        sentences are what the status bar says when rows were found and when
+        they were not.  The listing is put in kuid order for both, which stands
+        each pair, or each run of versions, next to the next.
+        """
+        if not self._whole_listing(asking):
             return
         self._pick_every_opened_file()
-        shown = self.filter_bar.filter_duplicates()
+        shown = self.filter_bar.filter_duplicates(by)
         self.table.sort_by_kuid()
         self.show_count()
-        if shown:
-            self.status_message(f"Showing {shown} assets with duplicate kuids.")
-        else:
-            self.status_message("No duplicate kuids found.")
+        self.status_message(shown_saying.format(shown) if shown else none_saying)
 
     def _pick_every_opened_file(self) -> None:
         """Put the tree back on its root, so every opened pack is in view."""

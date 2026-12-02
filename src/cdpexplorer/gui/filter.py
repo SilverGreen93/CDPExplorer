@@ -14,8 +14,10 @@ so a kind, a region or a build can be isolated without writing a pattern.
 A double-clicked Statistics bar uses the same two controls to show one exact
 value, including every asset in a semicolon-separated region or era list.
 Find duplicate assets writes "Duplicate KUIDs" into the box and shows every
-asset using a kuid another asset uses.  The table remembers both halves and
-re-applies them whenever rows are added or taken away.
+asset using a kuid another asset uses; Find assets with multiple versions
+writes "Multiple versions" and shows every kind of kuid open in two different
+versions.  The table remembers both halves and re-applies them whenever rows
+are added or taken away.
 """
 
 from __future__ import annotations
@@ -32,12 +34,17 @@ from PyQt6.QtWidgets import (
 )
 
 from ..asset import GRID_COLUMNS, Asset
-from .table import AssetTable
+from .table import DUPLICATE_BY_KUID, DUPLICATE_BY_VERSIONS, AssetTable
 
 __all__ = ["FilterBar"]
 
 #: first item of the dropdown: the filter looks in every column at once
 ALL_COLUMNS = "All columns"
+
+#: what the box says while one of the two views that look for assets coming
+#: more than once is on show, so it is not mistaken for a text search
+DUPLICATE_TEXT = "Duplicate KUIDs"
+VERSIONS_TEXT = "Multiple versions"
 
 
 class FilterBar(QWidget):
@@ -117,16 +124,19 @@ class FilterBar(QWidget):
         self.table.set_filter(text, index - 1, asset_filter=asset_filter)
         self.refiltered.emit()
 
-    def filter_duplicates(self) -> int:
-        """Show the assets whose kuid appears on another row too.
+    def filter_duplicates(self, by: str = DUPLICATE_BY_KUID) -> int:
+        """Show the assets that come more than once; returns how many do.
 
-        The box says "Duplicate KUIDs" so the view is not mistaken for a text
-        search; clearing it, or picking another column, goes back to the whole
-        listing.  Returns how many assets the view shows.
+        ``by`` is the table's answer to what counts twice over - one kuid two
+        assets use, or one class of kuid met in two versions - and it decides
+        what the box says.  The box holds that phrase so the view is not
+        mistaken for a text search; clearing it, or picking another column,
+        goes back to the whole listing.
         """
-        index = self._show_controls("KUID", "Duplicate KUIDs")
+        text = VERSIONS_TEXT if by == DUPLICATE_BY_VERSIONS else DUPLICATE_TEXT
+        index = self._show_controls("KUID", text)
         if index < 0:
             return 0
-        shown = self.table.set_duplicate_filter()
+        shown = self.table.set_duplicate_filter(by)
         self.refiltered.emit()
         return shown

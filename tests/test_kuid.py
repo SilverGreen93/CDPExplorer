@@ -136,6 +136,26 @@ def test_the_short_spelling_ignores_the_version(text, expected):
     assert Kuid(text).as_kuid_string() == expected
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("<kuid:123:1234>", "<kuid:123:1234>"),
+        ("<kuid2:123:1234:2>", "<kuid:123:1234>"),
+        ("<kuid2:333:444:6>", "<kuid:333:444>"),
+        ("<kuid:333:444:127>", "<kuid:333:444>"),
+        ("<kuid:16777400:123456>", "<kuid:-16777032:123456>"),
+    ],
+)
+def test_the_class_spelling_names_the_asset_and_not_its_version(text, expected):
+    """User id and content id alone: the asset, however many builds of it."""
+    assert Kuid(text).as_class_string() == expected
+
+
+def test_two_versions_of_one_asset_share_one_class():
+    assert Kuid("<kuid:123:1234>").as_class_string() == Kuid("<kuid2:123:1234:2>").as_class_string()
+    assert Kuid("<kuid:123:1234>").as_class_string() != Kuid("<kuid:123:1235>").as_class_string()
+
+
 @pytest.mark.parametrize("text", ["<kuid:224567:2943774475>", "<kuid:224567:-1351192821>"])
 def test_a_content_id_over_2_31_is_the_negative_one_it_wraps_to(text):
     """The game writes big content ids unsigned; a signed int32 reads them back."""

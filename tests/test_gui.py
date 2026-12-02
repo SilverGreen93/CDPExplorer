@@ -300,10 +300,15 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Settings...": "Ctrl+,",
     }
 
-    assert menu_entries(window, "Tools") == ["Statistics...", "Find duplicate assets"]
+    assert menu_entries(window, "Tools") == [
+        "Statistics...",
+        "Find duplicate assets",
+        "Find assets with multiple versions",
+    ]
     assert menu_shortcuts(window, "Tools") == {
         "Statistics...": "",
         "Find duplicate assets": "",
+        "Find assets with multiple versions": "",
     }
 
 
@@ -2133,6 +2138,108 @@ def test_finding_duplicate_assets_says_when_there_are_none_and_keeps_up(
     wait_for_open(five_st)
     qapp.processEvents()
     assert five_st.lbl_count.text() == "10 assets."
+
+
+def test_finding_versions_lists_one_asset_written_two_ways(window, qapp):
+    """A kuid and a kuid2 of the one class are that asset in two versions.
+
+    Two copies of one version do not count - the duplicate command lists those -
+    and an asset on its own does not either.  The listing starts narrowed to one
+    file, which is how to tell that the versions are looked for among every
+    opened pack.
+    """
+    on_screen(window, qapp)
+    window.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("first.cdp")),
+            Asset(kuid=Kuid("<kuid2:123:1234:2>"), source=Path("second.cdp")),
+            Asset(kuid=Kuid("<kuid2:333:444:6>"), source=Path("second.cdp")),
+            Asset(kuid=Kuid("<kuid:333:444:127>"), source=Path("third.cdp")),
+            Asset(kuid=Kuid("<kuid:555:555>"), source=Path("third.cdp")),
+            Asset(kuid=Kuid("<kuid:777:777>"), source=Path("first.cdp")),
+            Asset(kuid=Kuid("<kuid:777:777>"), source=Path("second.cdp")),
+        ]
+    )
+    window.table.set_file_filter(str(Path("second.cdp")))
+    window.show_count()
+    assert window.lbl_count.text() == "3 of 7 assets."
+
+    menu_item(window, "Tools", "Find assets with multiple versions").trigger()
+    qapp.processEvents()
+
+    assert window.file_tree.currentItem() is window.file_tree.topLevelItem(0)
+    assert window.filter_bar.columns.currentText() == "KUID"
+    assert window.filter_bar.filter_field.text() == "Multiple versions"
+    assert window.lbl_count.text() == "4 of 7 assets."
+    assert "4 assets with more than one version" in window.lbl_status.text()
+    shown = [
+        window.table.asset_at(row).kuid_text
+        for row in range(window.table.rowCount())
+        if not window.table.isRowHidden(row)
+    ]
+    assert shown == [
+        "<kuid2:123:1234:2>",
+        "<kuid2:333:444:127>",
+        "<kuid2:333:444:6>",
+        "<kuid:123:1234>",
+    ]
+
+    clear_button = window.filter_bar.filter_field.findChild(QToolButton)
+    assert clear_button is not None
+    assert clear_button.isVisible()
+    clear_button.click()
+    qapp.processEvents()
+    assert window.filter_bar.filter_field.text() == ""
+    assert window.lbl_count.text() == "7 assets."
+
+
+def test_two_copies_of_one_kuid_are_not_two_versions_of_it(two_packs, qapp):
+    """The two commands ask different questions about the same listing.
+
+    The sample opened twice holds every kuid twice over, always at the same
+    version, so the duplicate command fills the listing while the version
+    command finds nothing to say.
+    """
+    two_packs.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(two_packs)
+    assert two_packs.lbl_count.text() == "11 assets."
+
+    menu_item(two_packs, "Tools", "Find assets with multiple versions").trigger()
+    qapp.processEvents()
+    assert two_packs.lbl_count.text() == "0 of 11 assets."
+    assert two_packs.lbl_status.text() == "No assets with multiple versions found."
+
+    menu_item(two_packs, "Tools", "Find duplicate assets").trigger()
+    qapp.processEvents()
+    assert two_packs.filter_bar.filter_field.text() == "Duplicate KUIDs"
+    assert two_packs.lbl_count.text() == "10 of 11 assets."
+
+
+def test_the_versions_view_notices_an_asset_that_arrives_later(window, qapp):
+    """Another pack can make an old row the second version of itself."""
+    window.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("first.cdp")),
+            Asset(kuid=Kuid("<kuid:555:555>"), source=Path("first.cdp")),
+        ]
+    )
+    menu_item(window, "Tools", "Find assets with multiple versions").trigger()
+    qapp.processEvents()
+    assert window.lbl_count.text() == "0 of 2 assets."
+    assert window.lbl_status.text() == "No assets with multiple versions found."
+
+    window.table.add_assets(
+        [Asset(kuid=Kuid("<kuid2:555:555:4>"), source=Path("second.cdp"))]
+    )
+    window.show_count()
+    qapp.processEvents()
+    assert window.lbl_count.text() == "2 of 3 assets."
+    shown = {
+        window.table.asset_at(row).kuid_text
+        for row in range(window.table.rowCount())
+        if not window.table.isRowHidden(row)
+    }
+    assert shown == {"<kuid:555:555>", "<kuid2:555:555:4>"}
 
 
 def test_the_statistics_window_does_not_block_the_main_window(five_st, qapp):

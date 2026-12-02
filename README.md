@@ -270,7 +270,12 @@ can offer them back.
   again. Find duplicate assets lists every row whose kuid is used by another
   asset among all the open packs, sorts the listing by KUID, and puts the tree
   back on "All opened files"; the filter box says `Duplicate KUIDs`, and its X
-  returns the whole listing.
+  returns the whole listing. Find assets with multiple versions does the same
+  for the version number: it lists every kuid whose user and content ids turn up
+  in two different versions, so `<kuid:123:1234>` beside `<kuid2:123:1234:2>`,
+  or `<kuid2:333:444:6>` beside `<kuid:333:444:127>`, is one asset met twice,
+  while two copies of one kuid are the duplicate command's business instead.
+  Its filter box says `Multiple versions`.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the

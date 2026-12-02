@@ -289,6 +289,17 @@ class Kuid:
             return self.as_kuid_string()
         return f"<kuid2:{self.user_id}:{self.content_id}:{self.version}>"
 
+    def as_class_string(self) -> str:
+        """The kuid with its version taken off: ``<kuid:474195:10010>``.
+
+        The game calls the user id and content id together an asset's class:
+        `<kuid:123:1234>` and `<kuid2:123:1234:2>` are one asset in two
+        versions, and both say `<kuid:123:1234>` here, which is how several
+        versions of one asset are recognised as such.  Written in the short
+        form because there is no version left to write.
+        """
+        return self.as_kuid_string()
+
     # ------------------------------------------------------------------
     # comparing
     # ------------------------------------------------------------------

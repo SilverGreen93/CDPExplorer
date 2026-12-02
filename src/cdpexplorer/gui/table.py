@@ -14,15 +14,16 @@ beside it.
 
 Two filters, anded. The box above the table (:mod:`.filter`) matches text in
 the columns, shows one exact value when a Statistics bar was double-clicked, or
-shows the rows whose kuid appears more than once; :meth:`set_file_filter` shows
-one pack's assets because something in the tree (:mod:`.tree`) was picked.
-Both hide rows rather than removing them, and both are remembered, so the
-listing stays as it was and clearing a filter shows everything again.
+shows the rows that come more than once - a kuid two assets use, or one kind of
+kuid met in two versions.  :meth:`set_file_filter` shows one pack's assets
+because something in the tree (:mod:`.tree`) was picked.  Both hide rows rather
+than removing them, and both are remembered, so the listing stays as it was and
+clearing a filter shows everything again.
 """
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Callable, Iterable, Mapping
 
 from PyQt6.QtCore import Qt
@@ -61,6 +62,13 @@ _FIT_SLACK = 16
 #: big listing should not push the columns after it off the screen, so they keep
 #: the width the header starts with until somebody drags them.
 _AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD)
+
+#: what the two views that look for assets coming more than once treat as the
+#: same asset twice over: the exact kuid, or its class, which is that kuid with
+#: the version taken off - so `<kuid:333:444:127>` and `<kuid2:333:444:6>` are
+#: one asset met in two versions
+DUPLICATE_BY_KUID = "kuid"
+DUPLICATE_BY_VERSIONS = "versions"
 
 
 class _NameItem(QTableWidgetItem):
@@ -106,8 +114,11 @@ class AssetTable(QTableWidget):
         self.filter_column: int | None = None
         #: an exact test set by a Statistics bar, when one was double-clicked
         self.asset_filter: Callable[[Asset], bool] | None = None
-        #: True while only the assets sharing a kuid with another row are shown
+        #: True while only the assets that come more than once are shown
         self.duplicate_filter = False
+        #: which "more than once" that is: the same kuid, or one class of kuid
+        #: in more than one version
+        self.duplicate_by = DUPLICATE_BY_KUID
         #: the one file whose assets are shown, empty for every opened file
         self.file_filter = ""
 
@@ -352,17 +363,21 @@ class AssetTable(QTableWidget):
         self.apply_filter()
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
-    def set_duplicate_filter(self) -> int:
-        """Show every asset whose kuid is used by at least one other asset.
+    def set_duplicate_filter(self, by: str = DUPLICATE_BY_KUID) -> int:
+        """Show the assets that come more than once; returns how many do.
 
-        The count is taken over the whole listing, not just the rows a pick in
-        the tree left on show, so a duplicate pair is still found when one of
-        its files is hidden.  Returns how many rows the view shows.
+        ``by`` says what counts as the same asset twice over:
+        :data:`DUPLICATE_BY_KUID` is one kuid two assets use, and
+        :data:`DUPLICATE_BY_VERSIONS` is one class of kuid - the same asset with
+        its version taken off - met in two different versions.  The count is
+        taken over the whole listing, not just the rows a pick in the tree left
+        on show, so a pair is still found when one of its files is hidden.
         """
         self.filter_text = ""
         self.filter_column = COL_KUID
         self.asset_filter = None
         self.duplicate_filter = True
+        self.duplicate_by = by
         self.apply_filter()
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
@@ -409,19 +424,15 @@ class AssetTable(QTableWidget):
             else [self.filter_column]
         )
         # one count for the whole listing, however many rows are being asked
-        kuid_counts = (
-            Counter(asset.kuid for asset in self.assets)
-            if self.duplicate_filter
-            else None
-        )
+        wanted = self._duplicate_keys() if self.duplicate_filter else None
         for row in range(first, self.rowCount()):
             if not self._from_the_picked_file(row):
                 self.setRowHidden(row, True)
                 continue
-            if kuid_counts is not None:
+            if wanted is not None:
                 asset = self.asset_at(row)
                 self.setRowHidden(
-                    row, asset is None or kuid_counts[asset.kuid] < 2
+                    row, asset is None or self._duplicate_key(asset) not in wanted
                 )
                 continue
             if self.asset_filter is not None:
@@ -438,6 +449,38 @@ class AssetTable(QTableWidget):
                 for column in columns
             )
             self.setRowHidden(row, not shown)
+
+    def _duplicate_key(self, asset: Asset) -> object:
+        """What the view in force counts when it looks for an asset twice over.
+
+        The exact kuid for one view; its class for the other, which is the same
+        asset once its version number is taken off - so `<kuid:333:444:127>` and
+        `<kuid2:333:444:6>` are one asset, and `<kuid:123:1234>` beside
+        `<kuid2:123:1234:2>` is another.
+        """
+        if self.duplicate_by == DUPLICATE_BY_VERSIONS:
+            return asset.kuid.as_class_string()
+        return asset.kuid
+
+    def _duplicate_keys(self) -> set:
+        """The identities more than one opened asset carries.
+
+        Counted over every asset, so two copies in two files count whatever the
+        tree is showing, and the two kinds of kuid that read back as the same
+        class count together.  Versions are only worth showing when the numbers
+        differ: two rows of one version are that asset once over.
+        """
+        if self.duplicate_by == DUPLICATE_BY_VERSIONS:
+            versions: dict[object, set[int]] = defaultdict(set)
+            for asset in self.assets:
+                versions[self._duplicate_key(asset)].add(asset.kuid.version)
+            return {
+                class_id
+                for class_id, numbers in versions.items()
+                if len(numbers) > 1
+            }
+        counted = Counter(self._duplicate_key(asset) for asset in self.assets)
+        return {key for key, times in counted.items() if times > 1}
 
     def _from_the_picked_file(self, row: int) -> bool:
         """Whether a row belongs to the file the tree has narrowed to."""
