@@ -21,6 +21,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import threading
 import time
 from pathlib import Path
@@ -76,6 +77,11 @@ from cdpexplorer.gui import open as reader_module  # noqa: E402
 from cdpexplorer.gui.tree import FileTree  # noqa: E402
 from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
+from cdpexplorer.gui.statistics import (  # noqa: E402
+    StatisticsDialog,
+    counts_csv_text,
+    statistics_counts,
+)
 from cdpexplorer.kuid import Kuid  # noqa: E402
 
 SAMPLES = Path(__file__).parent / "test_files"
@@ -250,7 +256,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
     menu is about what the listing points at, and moves with it.
     """
     menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
-    assert menus == ["File", "Edit", "Asset", "Help"]
+    assert menus == ["File", "Edit", "Asset", "Tools", "Help"]
 
     assert menu_entries(window, "File") == [
         "Open file...",
@@ -291,6 +297,9 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Copy Asset details": "",
         "Settings...": "Ctrl+,",
     }
+
+    assert menu_entries(window, "Tools") == ["Statistics..."]
+    assert menu_shortcuts(window, "Tools") == {"Statistics...": ""}
 
 
 # ---------------------------------------------------------------------------
@@ -1710,6 +1719,300 @@ def test_the_filename_column_follows_the_file_not_the_choice_of_menu(
     asset_item(two_packs, "Export Asset details...").trigger()
 
     assert csv_header(target) == list(COLUMNS)
+
+
+# ---------------------------------------------------------------------------
+# the statistics window
+# ---------------------------------------------------------------------------
+def stats_assets() -> list[Asset]:
+    """A handful of assets whose answers make every graph say something."""
+    return [
+        Asset(
+            kuid=Kuid("<kuid:474195:10010>"),
+            username="Deltic",
+            author_name="VVMM",
+            kind="traincar",
+            category_class="Locomotive",
+            trainz_build=2.4,
+            category_region="UK",
+            category_era="1960s",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:474195:10011>"),
+            username="Deltic 2",
+            author_name="VVMM",
+            kind="traincar",
+            category_class="Locomotive",
+            trainz_build=2.4,
+            category_region="UK",
+            category_era="1960s",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:5699:223000>"),
+            username="Wagon",
+            kind="traincar",
+            category_class="Wagon",
+            trainz_build=3.5,
+            category_region="Poland",
+            category_era="1970s",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:303030:10091>"),
+            username="Station",
+            kind="scenery",
+            trainz_build=1.3,
+            category_era="1950s",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:-1:100001>"),
+            username="Tree",
+            kind="scenery",
+            trainz_build=1.3,
+        ),
+    ]
+
+
+def test_statistics_group_assets_by_each_answer():
+    counts = dict(statistics_counts(stats_assets()))
+
+    assert counts["By Author"] == [
+        ("VVMM", 2),
+        ("#303030", 1),
+        ("#5699", 1),
+        ("Auran", 1),
+    ]
+    assert counts["By Kind"] == [("traincar", 3), ("scenery", 2)]
+    assert counts["By Class"] == [("Locomotive", 2), ("N/A", 2), ("Wagon", 1)]
+    assert counts["By Region"] == [("N/A", 2), ("UK", 2), ("Poland", 1)]
+    assert counts["By Era"] == [("1960s", 2), ("1950s", 1), ("1970s", 1), ("N/A", 1)]
+
+
+def test_region_and_era_lists_count_an_asset_in_every_named_group():
+    assets = [
+        Asset(
+            kuid=Kuid("<kuid:474195:10010>"),
+            username="Deltic",
+            kind="traincar",
+            category_region="UK; Poland ;UK",
+            category_era="1950s; 1960s ;",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:5699:223000>"),
+            username="Wagon",
+            kind="traincar",
+            category_region="Poland",
+            category_era="1950s",
+        ),
+        Asset(
+            kuid=Kuid("<kuid:-1:100001>"),
+            username="Tree",
+            kind="scenery",
+            category_region=" ; ",
+            category_era="",
+        ),
+    ]
+
+    counts = dict(statistics_counts(assets))
+
+    assert counts["By Region"] == [("Poland", 2), ("N/A", 1), ("UK", 1)]
+    assert counts["By Era"] == [("1950s", 2), ("1960s", 1), ("N/A", 1)]
+
+
+def test_builds_are_ordered_by_number_rather_than_by_count():
+    counts = dict(statistics_counts(stats_assets()))
+
+    assert counts["By Build"] == [("1.3", 2), ("2.4", 2), ("3.5", 1)]
+
+
+def test_the_statistics_window_has_a_graph_under_each_tab(qapp):
+    dialog = StatisticsDialog(stats_assets())
+    try:
+        assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == [
+            "By Author",
+            "By Kind",
+            "By Class",
+            "By Build",
+            "By Region",
+            "By Era",
+        ]
+        dialog.tabs.setCurrentIndex(1)
+        assert dialog.current_title() == "By Kind"
+        assert dialog.current_chart().counts() == [("traincar", 3), ("scenery", 2)]
+    finally:
+        dialog.close()
+
+
+def test_short_answer_tabs_keep_their_labels_straight(qapp):
+    dialog = StatisticsDialog(stats_assets())
+    try:
+        across = {
+            dialog.tabs.tabText(index): chart._horizontal_labels
+            for index, chart in enumerate(dialog.charts)
+        }
+        assert across == {
+            "By Author": False,
+            "By Kind": False,
+            "By Class": True,
+            "By Build": True,
+            "By Region": True,
+            "By Era": True,
+        }
+    finally:
+        dialog.close()
+
+
+def test_every_statistics_label_is_drawn_even_when_the_bars_are_squeezed(qapp):
+    assets = [
+        Asset(
+            kuid=Kuid(f"<kuid:{474000 + index}:10010>"),
+            username=f"Asset {index}",
+            kind="scenery",
+        )
+        for index in range(60)
+    ]
+    dialog = StatisticsDialog(assets)
+    dialog.resize(560, 400)
+    dialog.show()
+    qapp.processEvents()
+    chart = dialog.current_chart()
+    try:
+        assert len(chart.counts()) == 60
+        chart.repaint()
+        assert len(chart._labels_drawn) == 60
+        assert all(chart._labels_drawn)
+    finally:
+        dialog.close()
+
+
+def test_the_statistics_window_has_minimise_and_maximise_controls(qapp):
+    dialog = StatisticsDialog(stats_assets())
+    try:
+        flags = dialog.windowFlags()
+        assert flags & Qt.WindowType.WindowMinimizeButtonHint
+        assert flags & Qt.WindowType.WindowMaximizeButtonHint
+        assert flags & Qt.WindowType.WindowCloseButtonHint
+    finally:
+        dialog.close()
+
+
+def test_hovering_a_statistics_bar_names_it(qapp):
+    dialog = StatisticsDialog(stats_assets())
+    dialog.resize(800, 600)
+    dialog.show()
+    qapp.processEvents()
+    chart = dialog.current_chart()
+    try:
+        assert chart._bars
+        QTest.mouseMove(chart, chart._bars[0].center().toPoint())
+        qapp.processEvents()
+        assert chart.toolTip() == "VVMM: 2 assets"
+    finally:
+        dialog.close()
+
+
+def test_the_statistics_graph_fits_the_window_as_it_is_resized(qapp):
+    dialog = StatisticsDialog(stats_assets())
+    dialog.resize(1000, 650)
+    dialog.show()
+    qapp.processEvents()
+    chart = dialog.current_chart()
+    try:
+        assert dialog.tabs.widget(0) is chart
+        wide = chart.width()
+        chart.repaint()
+        assert wide > 500
+        assert all(0 <= bar.left() and bar.right() <= wide for bar in chart._bars)
+
+        dialog.resize(560, 400)
+        qapp.processEvents()
+        chart.repaint()
+        narrow = chart.width()
+        assert narrow < wide
+        assert narrow <= dialog.tabs.width()
+        assert all(0 <= bar.left() and bar.right() <= narrow for bar in chart._bars)
+    finally:
+        dialog.close()
+
+
+def test_the_statistics_data_is_written_as_the_graph_is_drawn(qapp, picks, tmp_path):
+    dialog = StatisticsDialog(stats_assets(), None, str(tmp_path))
+    target = tmp_path / "statistics-by-kind.csv"
+    picks.choose = [str(target)]
+    try:
+        dialog.tabs.setCurrentIndex(1)
+        dialog.export_data()
+    finally:
+        dialog.close()
+
+    assert (picks.asked[0][0], picks.asked[0][1]) == ("save", "Export data...")
+    assert Path(picks.asked[0][2]).parent == tmp_path
+    assert Path(picks.asked[0][2]).name == "statistics-by-kind.csv"
+    rows = list(csv.reader(io.StringIO(target.read_text(encoding="utf-8"))))
+    assert rows == [["Category", "Count"], ["traincar", "3"], ["scenery", "2"]]
+
+
+def test_the_statistics_csv_is_what_another_program_needs():
+    text = counts_csv_text([("traincar", 3), ("scenery", 2)])
+
+    assert text == "Category,Count\r\ntraincar,3\r\nscenery,2\r\n"
+
+
+def test_the_statistics_graph_is_saved_at_the_size_on_screen(qapp, picks, tmp_path):
+    dialog = StatisticsDialog(stats_assets(), None, str(tmp_path))
+    dialog.resize(800, 600)
+    dialog.show()
+    qapp.processEvents()
+    target = tmp_path / "statistics-by-author.png"
+    picks.choose = [str(target)]
+    try:
+        dialog.export_graph()
+        chart = dialog.current_chart()
+        width, height = chart.width(), chart.height()
+    finally:
+        dialog.close()
+
+    written = target.read_bytes()
+    assert written.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", written[16:24]) == (width, height)
+    assert f"Wrote {target}." in dialog.status.text()
+
+
+def test_a_cancelled_statistics_export_writes_nothing(qapp, picks, tmp_path):
+    dialog = StatisticsDialog(stats_assets(), None, str(tmp_path))
+    picks.choose = [""]
+    try:
+        dialog.export_data()
+        dialog.export_graph()
+    finally:
+        dialog.close()
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_tools_menu_graphs_every_asset_even_the_hidden_rows(
+    five_st, monkeypatch, qapp
+):
+    five_st.filter_bar.filter_field.setText("303030")
+    qapp.processEvents()
+    assert five_st.table.rowCount() == 5
+    assert any(five_st.table.isRowHidden(row) for row in range(5))
+
+    seen = {}
+    monkeypatch.setattr(
+        StatisticsDialog,
+        "exec",
+        lambda box: seen.update(assets=list(box.charts[0].counts()), tabs=box.tabs.count()),
+    )
+    window_menu(five_st, "Tools").actions()[0].trigger()
+
+    assert seen["tabs"] == 6
+    assert sum(count for _, count in seen["assets"]) == 5
+
+
+def test_statistics_of_an_empty_listing_says_there_is_nothing(window):
+    window.show_statistics()
+
+    assert "nothing to show statistics for" in window.lbl_status.text()
 
 
 def test_one_file_s_branch_is_written_without_the_filename_column(

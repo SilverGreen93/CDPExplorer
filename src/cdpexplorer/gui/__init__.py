@@ -9,6 +9,7 @@ The pieces are split so each can be read on its own:
 ``extract.py``          writing assets out, in a worker thread
 ``unpack.py``           writing the files inside the assets out, in a worker thread
 ``settings_dialog.py``  how an extracted asset's file is named
+``statistics.py``       the graphs of what the opened assets are made of
 ``filter.py``           the "Filter content:" box above the listing
 ``tree.py``             the tree of opened files, with its "Filter files:" box
 

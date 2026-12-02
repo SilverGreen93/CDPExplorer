@@ -245,6 +245,24 @@ can offer them back.
   as the container its files hang under rather than as one of them; unpacking a
   whole asset brings them out beside the files all the same, and unpacking part
   of one does not, since a texture has no settings of its own.
+- **Tools**: Statistics... opens a window with six tabs - By Author, By Kind, By
+  Class, By Build, By Region and By Era - each a vertical bar graph of every
+  asset on the listing, whether the filters are hiding its row or not. The
+  window can be resized or maximised and the graph follows it, bars and labels
+  staying inside the tab rather than running behind a scrollbar. Each bar is one
+  answer with the number of assets above it, and every bar keeps its category
+  label however narrow the window is. Class, Build, Region and Era read their
+  labels straight across, while Author and Kind turn theirs down out of the way;
+  hovering a bar names it in a tooltip when its label had to be shortened.
+  Author bars use the names the Author column shows; a missing Kind, Class,
+  Region or Era tag joins an `N/A` bar rather than leaving those assets out.
+  Region and Era tags may name several values separated by semicolons: the
+  asset counts once in each named group, with spaces trimmed and repeats in the
+  same tag ignored. Build bars run in build order while the other five put the
+  biggest bar first. Export graph... saves
+  the tab on show as a PNG at the size it is being shown, and Export data...
+  saves that tab's numbers as a `Category,Count` CSV another program can graph
+  again.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the

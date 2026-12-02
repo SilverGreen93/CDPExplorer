@@ -74,6 +74,7 @@ from .filter import FilterBar
 from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
+from .statistics import StatisticsDialog
 from .table import AssetTable
 from .tree import (
     ASSET_FILE_ROLE,
@@ -294,6 +295,9 @@ class CdpWindow(QMainWindow):
 
         self._asset_menu = self.menuBar().addMenu("&Asset")
         self._build_asset_commands(self._asset_menu)
+
+        tools_menu = self.menuBar().addMenu("&Tools")
+        self._add(tools_menu, "&Statistics...", None, self.show_statistics)
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
@@ -1642,6 +1646,12 @@ class CdpWindow(QMainWindow):
             self._asked_ids.clear()
             self.table.forget_author_names()
             self._start_author_lookup()
+
+    def show_statistics(self) -> None:
+        """Tools menu: graph every asset that is open, whichever rows are hidden."""
+        assets = self._whole_listing("show statistics for")
+        if assets:
+            StatisticsDialog(list(assets), self, self._last_folder()).exec()
 
     def show_about(self) -> None:
         box = QMessageBox(self)
