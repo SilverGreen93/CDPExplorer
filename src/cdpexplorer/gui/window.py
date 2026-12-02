@@ -75,7 +75,12 @@ from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
 from .statistics import StatisticsDialog, asset_matches
-from .table import DUPLICATE_BY_KUID, DUPLICATE_BY_VERSIONS, AssetTable
+from .table import (
+    DUPLICATE_BY_CONFLICT,
+    DUPLICATE_BY_KUID,
+    DUPLICATE_BY_VERSIONS,
+    AssetTable,
+)
 from .tree import (
     ASSET_FILE_ROLE,
     ASSET_FOLDER_ROLE,
@@ -308,6 +313,9 @@ class CdpWindow(QMainWindow):
             "Find assets with multiple versions",
             None,
             self.find_multiple_versions,
+        )
+        self._add(
+            tools_menu, "Find conflicting assets", None, self.find_conflicting_assets
         )
 
         help_menu = self.menuBar().addMenu("&Help")
@@ -1701,16 +1709,34 @@ class CdpWindow(QMainWindow):
             "No assets with multiple versions found.",
         )
 
+    def find_conflicting_assets(self) -> None:
+        """Tools menu: list every kuid whose open copies are not the same asset.
+
+        Two assets with the one kuid are meant to be one asset, so the rest of
+        the row has to agree: another username, kind, class, build, region, era
+        or description means the packs do not hold the same thing after all,
+        however they spell its identity.  Every copy of such a kuid is listed,
+        the agreeing ones with the disagreeing, so the two can be compared.
+        """
+        self._list_repeats(
+            DUPLICATE_BY_CONFLICT,
+            "find conflicts among",
+            "Showing {} assets with conflicting copies.",
+            "No conflicting assets found.",
+        )
+
     def _list_repeats(
         self, by: str, asking: str, shown_saying: str, none_saying: str
     ) -> None:
         """Tools menu: list the open assets that come more than once.
 
         ``by`` says what makes an asset come more than once - one kuid two
-        assets use, or one class of kuid met in two versions - and the two
-        sentences are what the status bar says when rows were found and when
-        they were not.  The listing is put in kuid order for both, which stands
-        each pair, or each run of versions, next to the next.
+        assets use, one class of kuid met in two versions, or one kuid whose
+        copies describe the asset differently - and the two sentences are what
+        the status bar says when rows were found and when they were not.  The
+        listing is put in kuid order for all three, which stands each pair, or
+        each run of versions, or each set of disagreeing copies, next to the
+        next.
         """
         if not self._whole_listing(asking):
             return

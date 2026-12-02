@@ -14,8 +14,9 @@ beside it.
 
 Two filters, anded. The box above the table (:mod:`.filter`) matches text in
 the columns, shows one exact value when a Statistics bar was double-clicked, or
-shows the rows that come more than once - a kuid two assets use, or one kind of
-kuid met in two versions.  :meth:`set_file_filter` shows one pack's assets
+shows the rows that come more than once - a kuid two assets use, one kind of
+kuid met in two versions, or one kuid whose copies describe the asset
+differently.  :meth:`set_file_filter` shows one pack's assets
 because something in the tree (:mod:`.tree`) was picked.  Both hide rows rather
 than removing them, and both are remembered, so the listing stays as it was and
 clearing a filter shows everything again.
@@ -63,12 +64,14 @@ _FIT_SLACK = 16
 #: the width the header starts with until somebody drags them.
 _AUTO_FIT = (COL_KUID, COL_USERNAME, COL_AUTHOR, COL_KIND, COL_CLASS, COL_BUILD)
 
-#: what the two views that look for assets coming more than once treat as the
-#: same asset twice over: the exact kuid, or its class, which is that kuid with
-#: the version taken off - so `<kuid:333:444:127>` and `<kuid2:333:444:6>` are
-#: one asset met in two versions
+#: what the views that look for assets coming more than once treat as the same
+#: asset twice over: the exact kuid, or its class, which is that kuid with the
+#: version taken off - so `<kuid:333:444:127>` and `<kuid2:333:444:6>` are one
+#: asset met in two versions.  The third view groups by the exact kuid and then
+#: asks whether the copies say different things about themselves
 DUPLICATE_BY_KUID = "kuid"
 DUPLICATE_BY_VERSIONS = "versions"
+DUPLICATE_BY_CONFLICT = "conflict"
 
 
 class _NameItem(QTableWidgetItem):
@@ -367,11 +370,13 @@ class AssetTable(QTableWidget):
         """Show the assets that come more than once; returns how many do.
 
         ``by`` says what counts as the same asset twice over:
-        :data:`DUPLICATE_BY_KUID` is one kuid two assets use, and
+        :data:`DUPLICATE_BY_KUID` is one kuid two assets use,
         :data:`DUPLICATE_BY_VERSIONS` is one class of kuid - the same asset with
-        its version taken off - met in two different versions.  The count is
-        taken over the whole listing, not just the rows a pick in the tree left
-        on show, so a pair is still found when one of its files is hidden.
+        its version taken off - met in two different versions, and
+        :data:`DUPLICATE_BY_CONFLICT` is one kuid whose copies describe
+        themselves differently.  The count is taken over the whole listing, not
+        just the rows a pick in the tree left on show, so a pair is still found
+        when one of its files is hidden.
         """
         self.filter_text = ""
         self.filter_column = COL_KUID
@@ -451,24 +456,25 @@ class AssetTable(QTableWidget):
             self.setRowHidden(row, not shown)
 
     def _duplicate_key(self, asset: Asset) -> object:
-        """What the view in force counts when it looks for an asset twice over.
+        """What the view in force groups an asset under.
 
-        The exact kuid for one view; its class for the other, which is the same
-        asset once its version number is taken off - so `<kuid:333:444:127>` and
-        `<kuid2:333:444:6>` are one asset, and `<kuid:123:1234>` beside
-        `<kuid2:123:1234:2>` is another.
+        The exact kuid for two views; its class for the versions view, which is
+        the same asset once its version number is taken off - so `<kuid:123:1234>`
+        beside `<kuid2:123:1234:2>` is one asset, and `<kuid2:333:444:6>` beside
+        `<kuid:333:444:127>` is another.
         """
         if self.duplicate_by == DUPLICATE_BY_VERSIONS:
             return asset.kuid.as_class_string()
         return asset.kuid
 
     def _duplicate_keys(self) -> set:
-        """The identities more than one opened asset carries.
+        """The groups the view in force keeps.
 
         Counted over every asset, so two copies in two files count whatever the
         tree is showing, and the two kinds of kuid that read back as the same
         class count together.  Versions are only worth showing when the numbers
-        differ: two rows of one version are that asset once over.
+        differ - two rows of one version are that asset once over - and a kuid
+        is only a conflict when its copies describe themselves differently.
         """
         if self.duplicate_by == DUPLICATE_BY_VERSIONS:
             versions: dict[object, set[int]] = defaultdict(set)
@@ -479,6 +485,11 @@ class AssetTable(QTableWidget):
                 for class_id, numbers in versions.items()
                 if len(numbers) > 1
             }
+        if self.duplicate_by == DUPLICATE_BY_CONFLICT:
+            said: dict[object, set[tuple[str, ...]]] = defaultdict(set)
+            for asset in self.assets:
+                said[self._duplicate_key(asset)].add(asset.what_it_says())
+            return {kuid for kuid, descriptions in said.items() if len(descriptions) > 1}
         counted = Counter(self._duplicate_key(asset) for asset in self.assets)
         return {key for key, times in counted.items() if times > 1}
 

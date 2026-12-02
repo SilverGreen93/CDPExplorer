@@ -178,3 +178,43 @@ def test_a_bare_asset_is_still_a_whole_row():
     assert row[COL_KUID] == "<kuid:0:0>"
     assert row[COL_BUILD] == "1.3"
     assert all(isinstance(value, str) for value in row)
+
+
+def test_two_copies_that_agree_say_the_same_about_themselves():
+    """Reading one asset out of two packs changes nothing about what it says."""
+    first = an_asset(username="Al_trava_1", kind="scenery", source=Path("first.cdp"))
+    second = an_asset(username="Al_trava_1", kind="scenery", source=Path("second.cdp"))
+    assert first.what_it_says() == second.what_it_says()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("username", "another name"),
+        ("kind", "train"),
+        ("category_class", "locomotive"),
+        ("trainz_build", 3.6),
+        ("category_region", "Australia"),
+        ("category_era", "1960s"),
+        ("description", "something else"),
+    ],
+)
+def test_a_column_saying_something_else_makes_two_copies_different(field, value):
+    """Every tag the listing reads is compared, not just some of them."""
+    assert an_asset(**{field: value}).what_it_says() != an_asset().what_it_says()
+
+
+def test_the_kuid_the_author_and_the_pack_are_left_out_of_what_an_asset_says():
+    """The kuid is how the copies are found; the author is that kuid's user id.
+
+    Two packs holding one kuid is the question being asked, not an answer to
+    it, and the author column is the user id half of the kuid with a name over
+    it, so it agrees whatever a lookup has found for one copy or the other.
+    """
+    plain = an_asset()
+    other = an_asset(
+        kuid=Kuid("<kuid:16777215:999>"),
+        author_name="VVMM",
+        source=Path("elsewhere.cdp"),
+    )
+    assert plain.what_it_says() == other.what_it_says()

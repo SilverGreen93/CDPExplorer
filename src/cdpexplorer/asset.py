@@ -135,6 +135,29 @@ class Asset:
         """The asset as the window's grid shows it: a row without Filename."""
         return self.row()[:COL_FILENAME]
 
+    def what_it_says(self) -> tuple[str, ...]:
+        """What the asset's own config says about it, in the listing's order.
+
+        Two assets with the same kuid are meant to be one and the same asset, so
+        the answer to whether they really are is the rest of the row: another
+        username, kind, class, build, region, era or description makes the two
+        copies different things wearing one kuid.  Three things are left out on
+        purpose.  The kuid is the identity being compared; the pack is left out
+        because two packs carrying one kuid is the point of the comparison, not
+        a difference between the assets; and the author is left out because it is
+        the user id half of the kuid, so it agrees whatever a name lookup has or
+        has not found for it.
+        """
+        return (
+            self.username,
+            self.kind,
+            self.category_class,
+            self.trainz_build_text,
+            self.category_region,
+            self.category_era,
+            self.description,
+        )
+
 
 #: the columns a listing has, in order
 COLUMNS = ("KUID", "Username", "Author", "Kind", "Class", "Build", "Region", "Era", "Description", "Filename")

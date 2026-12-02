@@ -275,7 +275,14 @@ can offer them back.
   in two different versions, so `<kuid:123:1234>` beside `<kuid2:123:1234:2>`,
   or `<kuid2:333:444:6>` beside `<kuid:333:444:127>`, is one asset met twice,
   while two copies of one kuid are the duplicate command's business instead.
-  Its filter box says `Multiple versions`.
+  Its filter box says `Multiple versions`. Find conflicting assets asks the
+  third question: it lists every kuid whose copies say different things about
+  themselves - another username, kind, class, build, region, era or description
+  - which means the packs do not hold the same asset however they spell its
+  identity. Every copy of such a kuid is listed, the agreeing ones beside the
+  disagreeing, and the box says `Conflicting assets`. The pack a copy came from
+  is not a difference, and neither is the Author column, which is the kuid's
+  user id rather than anything the asset says.
 - The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
   not before it.
 - The Author column, between Username and Kind, says who made the asset: the

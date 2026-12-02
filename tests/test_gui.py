@@ -304,11 +304,13 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Statistics...",
         "Find duplicate assets",
         "Find assets with multiple versions",
+        "Find conflicting assets",
     ]
     assert menu_shortcuts(window, "Tools") == {
         "Statistics...": "",
         "Find duplicate assets": "",
         "Find assets with multiple versions": "",
+        "Find conflicting assets": "",
     }
 
 
@@ -2240,6 +2242,156 @@ def test_the_versions_view_notices_an_asset_that_arrives_later(window, qapp):
         if not window.table.isRowHidden(row)
     }
     assert shown == {"<kuid:555:555>", "<kuid2:555:555:4>"}
+
+
+def test_finding_conflicting_assets_lists_the_copies_that_disagree(window, qapp):
+    """One kuid, two different assets wearing it.
+
+    Two copies that say the same thing about themselves are only the same asset
+    twice over, which is the duplicate command's business; a kuid on its own has
+    nothing to disagree with.
+    """
+    on_screen(window, qapp)
+    window.table.set_assets(
+        [
+            Asset(
+                kuid=Kuid("<kuid:123:1234>"),
+                source=Path("first.cdp"),
+                username="Al_trava_1",
+                description="A bridge",
+            ),
+            Asset(
+                kuid=Kuid("<kuid:123:1234>"),
+                source=Path("second.cdp"),
+                username="Al_trava_1",
+                description="A different bridge",
+            ),
+            Asset(kuid=Kuid("<kuid:555:555>"), source=Path("first.cdp"), username="same"),
+            Asset(kuid=Kuid("<kuid:555:555>"), source=Path("second.cdp"), username="same"),
+            Asset(kuid=Kuid("<kuid:777:777>"), source=Path("third.cdp"), username="alone"),
+        ]
+    )
+
+    menu_item(window, "Tools", "Find conflicting assets").trigger()
+    qapp.processEvents()
+
+    assert window.file_tree.currentItem() is window.file_tree.topLevelItem(0)
+    assert window.filter_bar.columns.currentText() == "KUID"
+    assert window.filter_bar.filter_field.text() == "Conflicting assets"
+    assert window.lbl_count.text() == "2 of 5 assets."
+    assert "2 assets with conflicting copies" in window.lbl_status.text()
+    shown = [
+        window.table.item(row, COL_KUID).text()
+        for row in range(window.table.rowCount())
+        if not window.table.isRowHidden(row)
+    ]
+    assert shown == ["<kuid:123:1234>", "<kuid:123:1234>"]
+
+    clear_button = window.filter_bar.filter_field.findChild(QToolButton)
+    assert clear_button is not None
+    assert clear_button.isVisible()
+    clear_button.click()
+    qapp.processEvents()
+    assert window.filter_bar.filter_field.text() == ""
+    assert window.lbl_count.text() == "5 assets."
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("username", "another name"),
+        ("kind", "train"),
+        ("category_class", "locomotive"),
+        ("trainz_build", 3.6),
+        ("category_region", "Australia"),
+        ("category_era", "1960s"),
+        ("description", "Something else entirely"),
+    ],
+)
+def test_any_other_column_saying_something_else_is_a_conflict(
+    window, qapp, field, value
+):
+    """The comparison runs down the listing, not just the kuid."""
+    agrees = {
+        "username": "Al_trava_1",
+        "kind": "track",
+        "category_class": "track",
+        "trainz_build": 3.9,
+        "category_region": "Europe",
+        "category_era": "1940s",
+        "description": "A catenary bridge",
+    }
+    window.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("first.cdp"), **agrees),
+            Asset(
+                kuid=Kuid("<kuid:123:1234>"),
+                source=Path("second.cdp"),
+                **{**agrees, field: value},
+            ),
+        ]
+    )
+
+    menu_item(window, "Tools", "Find conflicting assets").trigger()
+    qapp.processEvents()
+
+    assert window.lbl_count.text() == "2 assets."
+    assert window.lbl_status.text() == "Showing 2 assets with conflicting copies."
+
+
+def test_an_author_name_found_for_one_copy_is_not_a_conflict(window, qapp):
+    """Author is the kuid's user id, so it cannot fall out with itself."""
+    window.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("first.cdp"), username="bridge"),
+            Asset(
+                kuid=Kuid("<kuid:123:1234>"),
+                source=Path("second.cdp"),
+                username="bridge",
+                author_name="Joe Bloggs",
+            ),
+        ]
+    )
+
+    menu_item(window, "Tools", "Find conflicting assets").trigger()
+    qapp.processEvents()
+
+    assert window.lbl_count.text() == "0 of 2 assets."
+    assert window.lbl_status.text() == "No conflicting assets found."
+
+
+def test_every_copy_of_a_conflicting_kuid_is_listed(window, qapp):
+    """The copies that agree come along too, to be compared with the one that does not."""
+    window.table.set_assets(
+        [
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("first.cdp"), kind="track"),
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("second.cdp"), kind="track"),
+            Asset(kuid=Kuid("<kuid:123:1234>"), source=Path("third.cdp"), kind="train"),
+        ]
+    )
+
+    menu_item(window, "Tools", "Find conflicting assets").trigger()
+    qapp.processEvents()
+
+    assert window.lbl_count.text() == "3 assets."
+
+
+def test_the_same_pack_opened_twice_is_a_duplicate_and_not_a_conflict(
+    two_packs, qapp
+):
+    """Reading one file twice changes nothing about the assets it holds."""
+    two_packs.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(two_packs)
+    assert two_packs.lbl_count.text() == "11 assets."
+
+    menu_item(two_packs, "Tools", "Find conflicting assets").trigger()
+    qapp.processEvents()
+    assert two_packs.lbl_count.text() == "0 of 11 assets."
+    assert two_packs.lbl_status.text() == "No conflicting assets found."
+
+    menu_item(two_packs, "Tools", "Find duplicate assets").trigger()
+    qapp.processEvents()
+    assert two_packs.lbl_count.text() == "10 of 11 assets."
 
 
 def test_the_statistics_window_does_not_block_the_main_window(five_st, qapp):
