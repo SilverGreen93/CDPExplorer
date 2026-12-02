@@ -248,8 +248,9 @@ can offer them back.
 - **Tools**: Statistics... opens a window with six tabs - By Author, By Kind, By
   Class, By Build, By Region and By Era - each a vertical bar graph of every
   asset on the listing, whether the filters are hiding its row or not. The
-  window can be resized or maximised and the graph follows it, bars and labels
-  staying inside the tab rather than running behind a scrollbar. Each bar is one
+  window is modeless, so the listing remains usable while it is open, and it can
+  be resized or maximised with the graph following it, bars and labels staying
+  inside the tab rather than running behind a scrollbar. Each bar is one
   answer with the number of assets above it, and every bar keeps its category
   label however narrow the window is. Class, Build, Region and Era read their
   labels straight across, while Author and Kind turn theirs down out of the way;

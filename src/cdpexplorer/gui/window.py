@@ -3,7 +3,7 @@ the right, a status line below.
 
 The window holds no parsing of its own: :mod:`cdpexplorer.chump` reads a CDP
 file, passing a CMPA archive on to :mod:`cdpexplorer.cmpa`, and :mod:`.table`
-shows what came back.  What lives here is the ordering of the commands, the two
+shows what came back.  What lives here is the ordering of the commands, the
 dialogs, and the small decisions about when to bother a person with a question:
 opening a file never asks for confirmation, extracting always says where the
 files went.
@@ -158,6 +158,10 @@ class CdpWindow(QMainWindow):
 
         #: the list is written as it is opened, so the window holds on to the menu
         self.recent_menu = None
+
+        #: the Statistics window while it is open: modeless, so it needs a
+        #: reference of its own to outlive the menu click that opened it
+        self.statistics: StatisticsDialog | None = None
 
         #: the account names learned for author ids, in a file of its own beside
         #: the settings
@@ -503,6 +507,8 @@ class CdpWindow(QMainWindow):
         if self.author_worker is not None and self.author_worker.isRunning():
             self.author_worker.stop()
             self.author_worker.wait(3000)
+        if self.statistics is not None:
+            self.statistics.close()
         super().closeEvent(event)
 
     # ------------------------------------------------------------------
@@ -1650,8 +1656,22 @@ class CdpWindow(QMainWindow):
     def show_statistics(self) -> None:
         """Tools menu: graph every asset that is open, whichever rows are hidden."""
         assets = self._whole_listing("show statistics for")
-        if assets:
-            StatisticsDialog(list(assets), self, self._last_folder()).exec()
+        if not assets:
+            return
+        if self.statistics is not None:
+            self.statistics.close()
+            self.statistics = None
+        box = StatisticsDialog(list(assets), self, self._last_folder())
+        box.finished.connect(self._statistics_finished)
+        self.statistics = box
+        # modeless: the listing stays usable while the graphs are open
+        box.show()
+        box.raise_()
+        box.activateWindow()
+
+    def _statistics_finished(self, _result: int) -> None:
+        """Forget the Statistics window once it has been closed."""
+        self.statistics = None
 
     def show_about(self) -> None:
         box = QMessageBox(self)

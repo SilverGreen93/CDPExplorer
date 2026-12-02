@@ -413,7 +413,9 @@ class StatisticsDialog(QDialog):
 
     The assets are counted once, when the box is made, so every tab is about the
     same listing.  The tab on show is the one both buttons work on: the graph is
-    grabbed as it stands, and the CSV holds the numbers drawn in it.
+    grabbed as it stands, and the CSV holds the numbers drawn in it.  The window
+    is modeless, so the listing can still be read and filtered while the graphs
+    are open.
     """
 
     def __init__(
@@ -424,6 +426,9 @@ class StatisticsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Statistics")
+        # the graphs are useful beside the listing rather than instead of it,
+        # so a person can keep sorting or filtering while they are open
+        self.setModal(False)
         # a dialog normally offers only its close button; a graph is easier to
         # read with room to spare, so let the window be minimised and maximised
         self.setWindowFlags(

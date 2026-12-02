@@ -2000,13 +2000,46 @@ def test_the_tools_menu_graphs_every_asset_even_the_hidden_rows(
     seen = {}
     monkeypatch.setattr(
         StatisticsDialog,
-        "exec",
+        "show",
         lambda box: seen.update(assets=list(box.charts[0].counts()), tabs=box.tabs.count()),
     )
     window_menu(five_st, "Tools").actions()[0].trigger()
 
     assert seen["tabs"] == 6
     assert sum(count for _, count in seen["assets"]) == 5
+
+
+def test_the_statistics_window_does_not_block_the_main_window(five_st, qapp):
+    five_st.show()
+    qapp.processEvents()
+    five_st.show_statistics()
+    qapp.processEvents()
+    box = five_st.statistics
+    try:
+        assert box is not None
+        assert box.isVisible()
+        assert not box.isModal()
+        assert box.windowModality() == Qt.WindowModality.NonModal
+        assert five_st.isEnabled()
+    finally:
+        box.close()
+        qapp.processEvents()
+
+    assert five_st.statistics is None
+
+
+def test_closing_the_main_window_closes_the_statistics_window(five_st, qapp):
+    five_st.show()
+    qapp.processEvents()
+    five_st.show_statistics()
+    qapp.processEvents()
+    box = five_st.statistics
+    assert box is not None
+
+    five_st.close()
+    qapp.processEvents()
+
+    assert not box.isVisible()
 
 
 def test_statistics_of_an_empty_listing_says_there_is_nothing(window):
