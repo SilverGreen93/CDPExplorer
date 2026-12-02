@@ -159,12 +159,19 @@ class _Picks:
 
     def __init__(self) -> None:
         self.choose: list[str] = []
+        #: what each save dialog was answered with for the kind of file, in the
+        #: same order as the names: nothing stands for a dialog left on the kind
+        #: it opened on, which is what a person who never touched that box does
+        self.kinds: list[str] = []
         #: one entry per question: which dialog, what it was titled, what it
         #: was offering to start from, and what kinds it was offering to show
         self.asked: list[tuple[str, str, str, str]] = []
 
     def _answer(self) -> str:
         return self.choose.pop(0) if self.choose else ""
+
+    def _kind(self) -> str:
+        return self.kinds.pop(0) if self.kinds else ""
 
     def ask_many(self, parent, title, start, filters="", *args, **kwargs):
         """The list of files asked for, as the dialog would return them."""
@@ -174,7 +181,7 @@ class _Picks:
 
     def ask_name(self, parent, title, start, filters="", *args, **kwargs):
         self.asked.append(("save", title, str(start), filters))
-        return self._answer(), ""
+        return self._answer(), self._kind()
 
     def ask_folder(self, parent, title, start="", *args, **kwargs):
         # the folder dialog shows no kinds at all, so it gets an empty one
@@ -270,6 +277,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Export Asset details...",
         "---",
         "Extract as individual CDPs...",
+        "Pack to CDP...",
         "Unpack all files to...",
         "---",
         "Exit",
@@ -290,6 +298,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Export Asset list...": "",
         "Export Asset details...": "Ctrl+E",
         "Extract as individual CDPs...": "Ctrl+X",
+        "Pack to CDP...": "",
         "Unpack all files to...": "Ctrl+U",
         "Exit": "Alt+F4",
     }
@@ -2880,6 +2889,233 @@ def test_an_asset_whose_pack_has_gone_away_is_reported(window, picks, qapp, tmp_
 
 
 # ---------------------------------------------------------------------------
+# packing: several assets written out as one CDP file
+# ---------------------------------------------------------------------------
+def test_packing_a_run_of_rows_writes_one_pack_holding_them(five_st, picks, tmp_path):
+    """One file, every picked row inside it, in the order the listing shows them."""
+    choose_rows(five_st, 1, 2, 3)
+    picks.choose = [str(tmp_path / "three of them.cdp")]
+
+    five_st._pack_these()
+
+    written = tmp_path / "three of them.cdp"
+    assert [path.name for path in tmp_path.iterdir()] == ["three of them.cdp"]
+    assert [asset.kuid_text for asset in read_assets(written)] == [
+        five_st.table.item(row, COL_KUID).text() for row in (1, 2, 3)
+    ]
+    assert "Wrote" in five_st.lbl_status.text()
+
+
+def test_the_file_menu_packs_everything_that_is_open(two_packs, picks, tmp_path):
+    """Two open packs, one written: what the File menu asks is the whole listing.
+
+    A filter hiding rows does not change the answer, the same as the File menu's
+    exports: the two open files are what was opened, and all six assets go in.
+    """
+    two_packs.filter_bar.filter_field.setText("track")
+    picks.choose = [str(tmp_path / "everything.cdp")]
+
+    two_packs.pack_all()
+
+    written = tmp_path / "everything.cdp"
+    assert [path.name for path in tmp_path.iterdir()] == ["everything.cdp"]
+    assert len(read_assets(written)) == 6
+
+
+def test_assets_from_two_packs_come_back_in_the_one_pack(two_packs, picks, tmp_path):
+    """Which file an asset came out of is nothing to the pack written from it."""
+    choose_rows(two_packs, 0, 5)
+    picks.choose = [str(tmp_path / "a pair.cdp")]
+
+    two_packs._pack_these()
+
+    assert [asset.kuid_text for asset in read_assets(tmp_path / "a pair.cdp")] == [
+        two_packs.table.item(0, COL_KUID).text(),
+        two_packs.table.item(5, COL_KUID).text(),
+    ]
+
+
+def test_the_pack_dialog_offers_the_two_pack_endings(five_st, picks, tmp_path):
+    """A ``.cdp`` and a ``.cdp2`` are the same container, so both are on offer."""
+    choose_rows(five_st, 0, 1)
+    picks.choose = [str(tmp_path / "one")]
+
+    five_st._pack_these()
+
+    entries = picks.asked[-1][3].split(";;")
+    assert [entry.partition(" (")[0] for entry in entries] == ["CDP files", "CDP2 files"]
+    assert entries[0].endswith("(*.cdp)") and entries[1].endswith("(*.cdp2)")
+
+
+def test_a_pack_answered_with_the_cdp2_kind_is_written_as_one(five_st, picks, tmp_path):
+    """The kind the dialog was left on is the ending, when the name says nothing.
+
+    Both names hold the same pack, so the choice is only about what somebody
+    sees in a folder - and the kind they picked out of the box is the answer.
+    """
+    choose_rows(five_st, 0, 1)
+    picks.choose = [str(tmp_path / "downloaded")]
+    picks.kinds = ["CDP2 files (*.cdp2)"]
+
+    five_st._pack_these()
+
+    written = tmp_path / "downloaded.cdp2"
+    assert [path.name for path in tmp_path.iterdir()] == ["downloaded.cdp2"]
+    assert len(read_assets(written)) == 2
+
+
+def test_a_pack_named_as_a_chump_is_written_as_a_pack(five_st, picks, tmp_path):
+    """A loose ``.chump`` is the one kind that cannot be written, so the ending is
+    taken as part of the name rather than argued about."""
+    choose_rows(five_st, 0, 1)
+    picks.choose = [str(tmp_path / "loose.chump")]
+
+    five_st._pack_these()
+
+    assert [path.name for path in tmp_path.iterdir()] == ["loose.cdp"]
+
+
+def test_the_pack_dialog_starts_at_the_file_the_assets_came_out_of(five_st, picks, tmp_path):
+    """A run out of one pack is offered that pack's own name, in its own folder."""
+    choose_rows(five_st, 0, 1)
+    picks.choose = [str(tmp_path / "few.cdp")]
+
+    five_st._pack_these()
+
+    started = Path(picks.asked[-1][2])
+    origin = five_st.table.assets[0].source
+    assert started.parent == origin.parent
+    assert started.name == origin.stem
+
+
+def test_assets_from_two_files_are_offered_a_name_of_their_own(two_packs, picks, tmp_path):
+    """Two open packs have no one name to lend, so the name says what it is."""
+    choose_rows(two_packs, 0, 5)
+    picks.choose = [str(tmp_path / "mixed.cdp")]
+
+    two_packs._pack_these()
+
+    started = Path(picks.asked[-1][2])
+    assert started.name == "New pack"
+    assert started.parent == Path(two_packs._last_folder())
+
+
+def test_one_asset_on_its_own_does_not_offer_packing(five_st, monkeypatch, qapp):
+    """One asset in one pack is what "Extract as individual CDP..." already writes.
+
+    The item belongs to the run of rows, and it arrives the moment a second row
+    is dragged in beside the first.
+    """
+    on_screen(five_st, qapp)
+    one_row = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)
+    assert list(one_row) == ONE
+    assert "Pack to CDP" not in one_row
+
+    choose_rows(five_st, 0, 1)
+    assert list(menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch)) == MANY
+
+
+def test_the_root_and_a_file_branch_offer_packing(two_packs, monkeypatch, qapp):
+    """The root is every opened asset and a branch is one file's; both are a run.
+
+    A file branch adds its own Remove below a line, which is the one item that
+    is not an asset command; the pack item sits where the listing's menu puts it.
+    """
+    on_screen(two_packs, qapp)
+    root = two_packs.file_tree.topLevelItem(0)
+    tree = two_packs.file_tree
+    pack = branch(two_packs, "5kuids.cdp")
+
+    assert list(menu_of(two_packs, tree, branch_point(two_packs, root), monkeypatch)) == MANY
+    assert list(menu_of(two_packs, tree, branch_point(two_packs, pack), monkeypatch)) == MANY + ["Remove"]
+
+
+def test_a_pack_written_from_a_whole_pack_reads_back_the_same(five_st, picks, tmp_path):
+    """A pack written from a pack is a pack, not a shape only this program reads.
+
+    Every asset comes back with the same listing and the same files inside it, so
+    an extraction or an unpacking of the new file answers exactly as it did of
+    the one the rows were read out of.
+    """
+    choose_rows(five_st, 0, 1, 2, 3, 4)
+    picks.choose = [str(tmp_path / "all five.cdp")]
+
+    five_st._pack_these()
+
+    written = tmp_path / "all five.cdp"
+    assert [asset.grid_row() for asset in read_assets(written)] == [
+        asset.grid_row() for asset in read_assets(SAMPLES / "5kuids.cdp")
+    ]
+    assert names_inside(written) == names_inside(SAMPLES / "5kuids.cdp")
+
+
+def names_inside(path: Path) -> list[list[str]]:
+    """The files of every asset of a pack, in the order the pack holds its assets."""
+    return [
+        sorted(name for name, _bytes in contents.files)
+        for contents in asset_contents(path)
+    ]
+
+
+def test_the_same_asset_open_twice_is_refused_by_name(window, picks, tmp_path, said):
+    """One kuid twice in one pack is a pack the game cannot read back.
+
+    So the run stops with the name of that kuid, and no file is written that
+    nobody could load.
+    """
+    twin = tmp_path / "again.cdp"
+    twin.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
+    window.open_paths([str(SAMPLES / "5kuids.cdp"), str(twin)])
+    wait_for_open(window)
+
+    picks.choose = [str(tmp_path / "twice.cdp")]
+    window.pack_all()
+
+    assert not (tmp_path / "twice.cdp").exists()
+    assert said and said[-1][0] == "warning"
+    assert "<kuid:303030:10091>" in said[-1][2]
+    assert "Could not write" in window.lbl_status.text()
+
+
+def test_packing_with_nothing_selected_says_so(window, picks, tmp_path):
+    picks.choose = [str(tmp_path / "nothing.cdp")]
+    window._pack_these()
+    assert "No asset is selected" in window.lbl_status.text()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_packing_an_empty_listing_says_there_is_nothing(five_st, picks, tmp_path):
+    five_st.close_all()
+    picks.choose = [str(tmp_path / "nothing.cdp")]
+    five_st.pack_all()
+    assert "nothing to pack" in five_st.lbl_status.text()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_cancelled_name_writes_no_pack(five_st, picks, tmp_path):
+    choose_rows(five_st, 0, 1)
+    picks.choose = [""]
+    five_st._pack_these()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_pack_whose_file_has_gone_away_is_reported(window, picks, tmp_path, said):
+    """The listing can outlive the pack its rows came from."""
+    copy = tmp_path / "copy.cdp"
+    copy.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
+    window.open_paths([str(copy)])
+    wait_for_open(window)
+    copy.unlink()
+
+    picks.choose = [str(tmp_path / "gone.cdp")]
+    window.pack_all()
+
+    assert not (tmp_path / "gone.cdp").exists()
+    assert said and said[-1][0] == "warning"
+    assert "copy.cdp" in said[-1][2]
+
+
+# ---------------------------------------------------------------------------
 # unpacking: the files an asset carries, written out as files of their own
 # ---------------------------------------------------------------------------
 def wait_for_unpacking(win, qapp) -> None:
@@ -3662,9 +3898,14 @@ def window_menu(window, title: str) -> QMenu:
 
 def menu_entries(window, title: str) -> list[str]:
     """A menu's items in the order they hang, a separator written as ``---``."""
+    return written_order(window_menu(window, title).actions())
+
+
+def written_order(actions) -> list[str]:
+    """Menu items in the order they hang, a separator written as ``---``."""
     return [
         "---" if action.isSeparator() else action.text().replace("&", "")
-        for action in window_menu(window, title).actions()
+        for action in actions
     ]
 
 
@@ -3719,6 +3960,7 @@ MANY = [
     "Export Asset list...",
     "Export Asset details...",
     "Extract as individual CDPs...",
+    "Pack to CDP...",
     "Unpack files to...",
 ]
 #: a folder or a file inside an asset is part of an asset rather than an asset of
@@ -4193,6 +4435,41 @@ def test_the_asset_menu_shows_the_listing_items_for_a_run_of_rows(five_st, qapp)
     assert labels(asset_menu(five_st)) == MANY
 
 
+def test_a_line_separates_the_file_writing_commands_from_the_rest(five_st, monkeypatch, qapp):
+    """Extracting, packing and unpacking hang below a line, one asset or a run.
+
+    The copying, and the exporting a run adds above them, hand words over; the
+    three at the bottom write files, and the menu says which is which.
+    """
+    on_screen(five_st, qapp)
+    one = menu_of(five_st, five_st.table, row_point(five_st, 2), monkeypatch).order
+
+    choose_rows(five_st, 0, 1)
+    many = menu_of(five_st, five_st.table, row_point(five_st, 0), monkeypatch).order
+
+    assert written_order(one) == [
+        "Copy KUID",
+        "Copy Asset",
+        "Copy Asset details",
+        "---",
+        "Extract as individual CDP...",
+        "Unpack files to...",
+    ]
+    assert written_order(many) == [
+        "Copy KUID list",
+        "Copy Asset list",
+        "Copy Asset details",
+        "---",
+        "Export KUID list...",
+        "Export Asset list...",
+        "Export Asset details...",
+        "---",
+        "Extract as individual CDPs...",
+        "Pack to CDP...",
+        "Unpack files to...",
+    ]
+
+
 def test_the_asset_menu_follows_the_selection_without_being_asked(five_st, qapp):
     """The two halves trade places as the listing is picked over."""
     on_screen(five_st, qapp)
@@ -4236,6 +4513,7 @@ def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
         "Export Asset list...": "",
         "Export Asset details...": "",
         "Extract as individual CDPs...": "",
+        "Pack to CDP...": "",
         "Unpack files to...": "",
     }
 

@@ -27,14 +27,18 @@ from pathlib import Path
 
 import pytest
 
+from cdpexplorer import chump
 from cdpexplorer.asset import COL_DESCRIPTION, COL_FILENAME, COLUMNS, GRID_COLUMNS
 from cdpexplorer.chump import (
     CHUMP_MAGIC,
     HEADER_SIZE,
+    KUID_BYTES,
     ChumpError,
     SavePolicy,
+    asset_contents,
     extract_asset,
     extract_assets,
+    pack_assets,
     read_assets,
     read_assets_from,
     target_path,
@@ -436,6 +440,126 @@ def test_an_asset_of_one_pack_cannot_be_asked_of_another():
     with pytest.raises(ChumpError) as raised:
         extract_assets(sample("wozek lxd2"), assets[:1])
     assert "is not" in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# several assets written as one pack
+# ---------------------------------------------------------------------------
+def test_packed_assets_come_back_as_one_pack_the_program_reads(tmp_path):
+    """Every asset inside, named once each in the ``contents-table``."""
+    source = sample("5kuids")
+    assets = read_assets(source)
+
+    written = tmp_path / "five again.cdp"
+    written.write_bytes(pack_assets(assets))
+
+    assert [asset.grid_row() for asset in read_assets(written)] == [
+        asset.grid_row() for asset in assets
+    ]
+    assert _contents_table(written) == [asset.kuid for asset in assets]
+
+
+def test_packing_the_five_assets_costs_the_same_as_the_pack_that_held_them():
+    """The same asset containers, and the closing tags one pack needs."""
+    assert len(pack_assets(read_assets(sample("5kuids")))) == sample("5kuids").stat().st_size
+
+
+def test_a_packed_asset_is_unchanged_from_the_asset_that_came_in(tmp_path):
+    """Nothing inside an asset is rewritten on the way through a new pack.
+
+    So an asset extracted from the pack this program wrote is the same bytes as
+    the same asset extracted from the pack it came out of, and the files it
+    carries read back the same way.
+    """
+    source = sample("5kuids")
+    original = read_assets(source)
+    written = tmp_path / "five again.cdp"
+    written.write_bytes(pack_assets(original[:3]))
+
+    again = read_assets(written)
+    assert [extract_asset(written, asset=asset) for asset in again] == [
+        extract_asset(source, asset=asset) for asset in original[:3]
+    ]
+    assert _files_of(written) == _files_of(source)[:3]
+
+
+def test_assets_from_two_kinds_of_file_go_into_one_pack(tmp_path):
+    """A row from a pack and a row from an archive are one answer.
+
+    An archive keeps its asset's tags loose rather than in a container, so the
+    container a pack names it by is written around them; which file an asset
+    came out of is nobody's business once it is inside the pack.
+    """
+    from_pack = read_assets(sample("sig_shunt"))[:2]
+    from_archive = read_assets(SAMPLES / "5kuids.cmpa")[:1]
+
+    written = tmp_path / "mixed.cdp"
+    written.write_bytes(pack_assets([*from_pack, *from_archive]))
+
+    assert [asset.kuid_text for asset in read_assets(written)] == [
+        asset.kuid_text for asset in [*from_pack, *from_archive]
+    ]
+
+
+def test_one_asset_packed_is_the_file_an_extraction_writes():
+    """The same wrapping whether one asset goes in or several."""
+    source = sample("wozek lxd2")
+    asset = read_assets(source)[0]
+
+    assert pack_assets([asset]) == extract_assets(source, [asset])[0][1]
+
+
+def test_the_same_kuid_twice_is_refused(tmp_path):
+    """The same asset open in two packs is one asset, not two to pack.
+
+    A pack whose ``contents-table`` names a kuid twice is a pack the game reads
+    one way or the other, and never the way it was written, so the run stops
+    with the name of the kuid rather than writing a file nobody can load.
+    """
+    twin = tmp_path / "copy of 5kuids.cdp"
+    shutil.copyfile(sample("5kuids"), twin)
+    chosen = [read_assets(sample("5kuids"))[0], read_assets(twin)[0]]
+
+    with pytest.raises(ChumpError) as raised:
+        pack_assets(chosen)
+    assert chosen[0].kuid_text in str(raised.value)
+
+
+def test_packing_nothing_says_so():
+    with pytest.raises(ChumpError, match="say which assets"):
+        pack_assets([])
+
+
+def _contents_table(path: Path) -> list[Kuid]:
+    """The kuids a pack's ``contents-table`` names, in the order it names them.
+
+    What the game reads to find its assets, so a pack that leaves one out, or
+    names one that is not inside, is a pack with a missing or a second-hand
+    asset in it.
+    """
+    data = path.read_bytes()
+    reader = chump._Reader(data, path)
+    chump._read_header(reader)
+    end = reader.position + reader.read_u32("the content length")
+    while reader.position < end:
+        tag = chump._read_tag(reader)
+        if tag.name == "contents-table":
+            named: list[Kuid] = []
+            while reader.position < tag.end:
+                entry = chump._read_tag(reader)
+                named.append(Kuid(data[reader.position:reader.position + KUID_BYTES]))
+                reader.seek(entry.end)
+            return named
+        reader.seek(tag.end)
+    raise AssertionError(f"{path} holds no contents-table")
+
+
+def _files_of(path: Path) -> list[list[str]]:
+    """The file names of every asset of a pack, in the order the pack holds them."""
+    return [
+        sorted(name for name, _bytes in contents.files)
+        for contents in asset_contents(path)
+    ]
 
 
 # ---------------------------------------------------------------------------

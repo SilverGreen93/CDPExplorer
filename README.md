@@ -18,11 +18,16 @@ Features:
 - Filters the listing as you type, across every column or one you pick, and
   copies a kuid, an asset or a whole list to the clipboard
 - Right-click a row, an asset's branch, one of an asset's files or a whole pack
-  for its copies, its exports, its extraction and its unpacking, without reaching
-  up to the menus
+  for its copies, its exports, its extraction, its packing and its unpacking,
+  without reaching up to the menus
 - Extracts one asset, or the whole pack, as individual `.cdp` files, with the
   file name built from whichever parts of the asset you choose, and asks about a
   file that is already in the folder before replacing it
+- Packs a run of assets back into a single `.cdp` or `.cdp2` of your own naming -
+  the rows you picked, one whole pack, or everything that is open - taken out of
+  as many files as you like and written as one pack the game reads. A run that
+  uses one kuid twice, the same asset open in two packs, is refused by name
+  rather than written as a pack the game cannot load
 - Unpacks the files inside the assets instead: one file, one of an asset's
   folders, one asset or every asset opened. An asset, a pack or the whole listing
   gives a folder per asset named by the same pattern, with the folders the asset
@@ -174,11 +179,12 @@ opened lately, so the File menu can offer them back.
 - **File**: Open file... (Ctrl+O), Recent files, Close all (Ctrl+W); Export
   KUID list..., Export Asset list... and Export Asset details... (Ctrl+E);
   Extract as individual CDPs... (Ctrl+X) - one file per asset into a folder you
-  name - and Unpack all files to... (Ctrl+U), which takes the files *out of*
-  the assets instead of the assets out of the pack: a folder per asset, holding
-  its textures, meshes and scripts; then Exit. Everything past the opening
-  works on the opened packs as a whole, so what the listing has selected and
-  what the filters have hidden does not change what is written. Files dropped
+  name - Pack to CDP... - the whole listing into one pack you name, as a `.cdp`
+  or a `.cdp2` - and Unpack all files to... (Ctrl+U), which takes the files *out
+  of* the assets instead of the assets out of the pack: a folder per asset,
+  holding its textures, meshes and scripts; then Exit. Everything past the
+  opening works on the opened packs as a whole, so what the listing has selected
+  and what the filters have hidden does not change what is written. Files dropped
   anywhere on the window open as Open file... does, and a pack named on the
   command line is read before the window appears.
 - **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
@@ -189,12 +195,15 @@ opened lately, so the File menu can offer them back.
   both places, and which half is on show follows the selection. Both halves
   copy the same three ways - a run of kuids (Ctrl+C), one line per asset
   (Ctrl+I), the rows as CSV - and both extract and unpack, one asset into one
-  file or the picked run into a folder. A right click asks about whatever is
-  under the cursor: a row or an asset's kuid branch is one asset, a file branch
-  or the tree's root is a whole pack, and a file branch adds *Remove*, the one
-  item that is not an asset command - it takes the pack off the listing and
-  leaves the file on disk. The folders and files an asset carries are part of
-  it rather than assets of their own, so their menu holds only Unpack to...
+  file or the picked run into a folder. The run's half adds Pack to CDP..., which
+  writes that run into one file instead: one asset on its own does not offer it,
+  because one asset is one pack and extracting it already writes that file. A
+  right click asks about whatever is under the cursor: a row or an asset's kuid
+  branch is one asset, a file branch or the tree's root is a whole pack, and a
+  file branch adds *Remove*, the one item that is not an asset command - it
+  takes the pack off the listing and leaves the file on disk. The folders and
+  files an asset carries are part of it rather than assets of their own, so
+  their menu holds only Unpack to...
 - **Tools**: Statistics..., and three ways of finding the same asset more than
   once among everything that is open.
   - Statistics... graphs the assets six ways - By Author, By Kind, By Class, By
@@ -263,7 +272,8 @@ What the window keeps beside them is the author names it has looked up, in
 
 ```
 src/cdpexplorer/chump.py       the .cdp, .cdp2 and .chump reader and writer:
-                               read_assets, write_asset, asset_contents
+                               read_assets, write_asset, asset_contents,
+                               extract_assets, pack_assets
 src/cdpexplorer/cmpa.py        the .cmpa archive: a chump document per asset,
                                read with chump.py's tag reader
 src/cdpexplorer/lzss.py        the coder an asset's files are written in: decode_blob
@@ -286,7 +296,7 @@ src/cdpexplorer/gui/           PyQt6 window: window.py, table.py, open.py,
                                tree.py, settings_dialog.py, about.py, resources.py
 cdpexplorer_cli_entry.py       entry points used by PyInstaller
 cdpexplorer_gui_entry.py
-tests/                         696 tests
+tests/                         770 tests
 tests/test_files/              sample packs and archives (.cdp, .cdp2, .cmpa),
                                their expected listings, and the config.txt the
                                game wrote for one of them
@@ -316,7 +326,11 @@ renamed to `.cdp`, open for what it holds rather than for what it is called. Eac
 asset remembers the span of the file it came from - the container tag in a pack,
 the record header and its document in an archive - so it can be written out again
 without the file being read a second time, and comes out as a `.cdp` either way,
-which is the shape a pack is read back in.
+which is the shape a pack is read back in.  `extract_assets` wraps each asset in
+a pack of its own; `pack_assets` wraps a run of them in one pack, its
+`contents-table` naming every asset inside, and the assets of a run may come from
+as many files as were opened - an archive's asset gets the container tag a pack
+would have held it in, written around the tags the archive keeps loose.
 
 ## Tests
 
@@ -329,8 +343,10 @@ The samples in `tests/test_files` are ground truth: each pack is read and its
 assets compared to the files beside it - the `.csv` listing, the `_kuids.txt`
 comma-separated kuid list and the `_assets.txt` one-line-per-asset list the old
 program wrote - and every asset is then extracted and read back out of the file
-it was written to.  Those expectation files are kept byte-exact by
-`.gitattributes`, so don't let an editor rewrite them.
+it was written to.  A run of a pack's assets is also written into a pack of its
+own and read back: same listing, same files inside each asset, and one kuid
+listed once in the `contents-table`.  Those expectation files are kept byte-exact
+by `.gitattributes`, so don't let an editor rewrite them.
 
 One sample carries the other ending: `sig_shunt.cdp2` is four signals in a pack
 the game downloaded under that name, and it is an ordinary CHUMP pack underneath,
@@ -444,8 +460,9 @@ against says the same: it starts with `ACS$` and holds the usual tags of a pack 
 a `.cdp` in the same folder, byte for byte, in a different order and with
 `username unknown` where the other had `username leventeb`. Nothing here asks
 what a file is called, so a pack opens the same way under any of these endings,
-and an asset extracted to a name you type is written under either of the two
-that a pack goes by.
+and an asset extracted or a run of assets packed to a name you type is written
+under either of the two that a pack goes by - the kind the save dialog is left on
+when the name does not say which.
 
 A `.cmpa` is a second container, and a simple one: `crak`, a short header, then
 one CHUMP document per asset with a 12-byte record header in front of each - the

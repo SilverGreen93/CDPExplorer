@@ -20,7 +20,10 @@ An asset's tags are the top level of its record's document, where a CDP keeps
 them inside a container named after the kuid: the same tags either way, so the
 same tag reader reads them (:func:`cdpexplorer.chump.read_asset_tags`), and an
 asset taken out of an archive is wrapped back up as a CDP pack
-(:func:`cdpexplorer.chump.pack_asset`) - the shape the game reads back.
+(:func:`cdpexplorer.chump.pack_asset`) - the shape the game reads back.  The
+container tag a pack names the asset by is written by
+:func:`cdpexplorer.chump.asset_container`, which several assets packed into one
+CDP use as well.
 
 Two things a CDP does not do, and an archive reader has to mind:
 
@@ -49,6 +52,7 @@ from .chump import (
     HEADER_SIZE,
     AssetContents,
     ChumpError,
+    asset_container,
     pack_asset,
     read_asset_contents,
     read_asset_tags,
@@ -59,6 +63,7 @@ __all__ = [
     "CMPA_END_MARKER",
     "RECORD_HEADER_SIZE",
     "asset_contents_from",
+    "asset_containers",
     "extract_assets_from",
     "read_assets_from",
 ]
@@ -228,6 +233,36 @@ def _pack_record(data: bytes, source: Path, asset: Asset) -> bytes:
     return pack_asset(
         data[document:document + 12], asset.container_name, data[begin:end], asset.kuid
     )
+
+
+def asset_containers(
+    data: bytes, source: Path, assets: list[Asset] | None = None
+) -> list[tuple[bytes, bytes, Kuid]]:
+    """Each asset of an archive already in memory, ready to go into a pack.
+
+    What :func:`cdpexplorer.chump._chump_containers` answers for a pack: the
+    twelve leading bytes of the record's own chump document, the asset's tags
+    inside the container tag a pack names them by, and the kuid that record
+    header holds - the one the archive indexes the asset by, rather than any
+    spelling inside the asset itself.
+    """
+    if assets is None:
+        assets = read_assets_from(data, source)
+
+    containers: list[tuple[bytes, bytes, Kuid]] = []
+    for asset in assets:
+        if asset.source != source:
+            raise ChumpError(f"{asset.source} is not {source}")
+        begin, end = _record_tag_span(data, source, asset)
+        document = asset.tag_offset + RECORD_HEADER_SIZE
+        containers.append(
+            (
+                data[document:document + 12],
+                asset_container(asset.container_name, data[begin:end]),
+                asset.kuid,
+            )
+        )
+    return containers
 
 
 def asset_contents_from(

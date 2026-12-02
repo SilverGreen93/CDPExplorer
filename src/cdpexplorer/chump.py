@@ -33,7 +33,9 @@ Taking a blob apart is :mod:`cdpexplorer.lzss`'s work, not this module's.
 header, the asset wrapped in an ``assets`` container, and the closing tags a
 pack needs (``contents-table``, an empty ``kuid-table`` and
 ``obsolete-table``, ``kind "archive"``, ``package-version`` and
-``username``), written as the game writes them.
+``username``), written as the game writes them.  :func:`pack_assets` puts
+several assets in one pack instead: the same closing tags, and a
+``contents-table`` that names every asset the pack holds.
 
 A ``.cdp2`` - the name Trainz Classics gives a pack it downloads - is no
 different container: it starts with ``ACS$`` and holds the same tags, so it is
@@ -43,15 +45,16 @@ is called.
 A file that starts with ``crak`` instead is a CMPA archive: a header, then one
 CHUMP document per asset, each with its own record header in front of it.  That
 is read by :mod:`cdpexplorer.cmpa`, which asks this module to read an asset's
-tags and to wrap an asset back up as a CDP - a CMPA holds the same asset
-containers, just not inside one big document.  The first four bytes say which
-kind a file is, so a ``.cmpa`` named ``.cdp`` is still read as the archive it
-is, and the other way round.
+tags, to write the container tag a pack names an asset by, and to wrap an asset
+back up as a CDP - a CMPA holds the same asset containers, just not inside one
+big document.  The first four bytes say which kind a file is, so a ``.cmpa``
+named ``.cdp`` is still read as the archive it is, and the other way round.
 """
 
 from __future__ import annotations
 
 import struct
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -65,10 +68,12 @@ __all__ = [
     "AssetContents",
     "ChumpError",
     "SavePolicy",
+    "asset_container",
     "asset_contents",
     "extract_asset",
     "extract_assets",
     "pack_asset",
+    "pack_assets",
     "read_assets",
     "read_assets_from",
     "read_asset_contents",
@@ -98,36 +103,6 @@ _TEXT_ENCODING = "utf-8"
 #: an asset's own container header in a written-out CDP: 4 length + 1 name
 #: length + "assets" + NUL + 1 type byte
 _ASSETS_HEADER_SIZE = 13
-
-#: the tags every CDP needs after its assets:
-#:
-#:     contents-table { 0  <kuid> }
-#:     kuid-table     { }
-#:     obsolete-table { }
-#:     kind            "archive"
-#:     package-version 1
-#:     username        "unknown"
-_TRAILER = bytes(
-    (
-        0x21, 0x00, 0x00, 0x00, 0x0F, 0x63, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74,
-        0x73, 0x2D, 0x74, 0x61, 0x62, 0x6C, 0x65, 0x00, 0x00, 0x0C, 0x00, 0x00,
-        0x00, 0x02, 0x30, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x0D, 0x00, 0x00, 0x00, 0x0B, 0x6B, 0x75, 0x69, 0x64, 0x2D, 0x74,
-        0x61, 0x62, 0x6C, 0x65, 0x00, 0x00,
-        0x11, 0x00, 0x00, 0x00, 0x0F, 0x6F, 0x62, 0x73, 0x6F, 0x6C, 0x65, 0x74,
-        0x65, 0x2D, 0x74, 0x61, 0x62, 0x6C, 0x65, 0x00, 0x00, 0x0F, 0x00, 0x00,
-        0x00, 0x05, 0x6B, 0x69, 0x6E, 0x64, 0x00, 0x03, 0x61, 0x72, 0x63, 0x68,
-        0x69, 0x76, 0x65, 0x00, 0x16, 0x00, 0x00, 0x00, 0x10, 0x70, 0x61, 0x63,
-        0x6B, 0x61, 0x67, 0x65, 0x2D, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6F, 0x6E,
-        0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x09, 0x75,
-        0x73, 0x65, 0x72, 0x6E, 0x61, 0x6D, 0x65, 0x00, 0x03, 0x75, 0x6E, 0x6B,
-        0x6E, 0x6F, 0x77, 0x6E, 0x00,
-    )
-)
-
-#: where inside :data:`_TRAILER` the asset's own kuid is written: past the
-#: ``contents-table`` header (21 bytes) and its single sub-tag header (8)
-_TRAILER_KUID_OFFSET = 0x1D
 
 
 class ChumpError(ValueError):
@@ -577,15 +552,81 @@ def extract_assets(source: str | Path, assets: list[Asset] | None = None) -> lis
     if assets is None:
         assets = read_assets_from(data, source)
 
+    return [
+        (asset, _pack_with_header(header, span, kuid))
+        for asset, (header, span, kuid) in zip(assets, _chump_containers(data, source, assets))
+    ]
+
+
+def pack_assets(assets: list[Asset]) -> bytes:
+    """Several assets wrapped together as one CDP pack.
+
+    Where :func:`extract_assets` gives every asset a pack of its own, this gives
+    the whole run one pack holding them all: the assets' containers side by side
+    inside the ``assets`` container, and a ``contents-table`` naming each of
+    them, which is how the game finds them again.
+
+    The assets may come from different files - a run of rows picked out of two
+    open packs is one answer - and each of those files is read once for all the
+    assets taken out of it.  The version written at the front is the first
+    asset's file's, the same version an extracted asset keeps from its own file.
+
+    :raises ChumpError: when nothing was asked for, when a file cannot be read
+        or an asset does not belong to it, or when two of the assets use the
+        same kuid - a pack that names one kuid twice is a pack the game cannot
+        read back, and no half-written file is left behind.
+    """
+    if not assets:
+        raise ChumpError("say which assets to pack")
+
+    by_source: "OrderedDict[Path, list[Asset]]" = OrderedDict()
+    for asset in assets:
+        by_source.setdefault(Path(asset.source), []).append(asset)
+
+    spans: list[bytes] = []
+    kuids: list[Kuid] = []
+    seen: set[bytes] = set()
+    header = b""
+    for source, group in by_source.items():
+        data = _read_file(source)
+        containers = (
+            _cmpa().asset_containers(data, source, group)
+            if _is_cmpa(data)
+            else _chump_containers(data, source, group)
+        )
+        for document, span, kuid in containers:
+            if kuid.kuid_bytes in seen:
+                raise ChumpError(
+                    f"{kuid.as_string()} is among the assets twice: a pack holds an asset once"
+                )
+            seen.add(kuid.kuid_bytes)
+            spans.append(span)
+            kuids.append(kuid)
+            # the first asset's document says what version the pack is written
+            # as; a pack assembled out of several files takes the first of them
+            header = header or document
+
+    return _document(header, spans, kuids)
+
+
+def _chump_containers(
+    data: bytes, source: Path, assets: list[Asset]
+) -> list[tuple[bytes, bytes, Kuid]]:
+    """Each asset of a pack already read: the document's twelve leading bytes,
+    the asset's own container tag, and its kuid.
+
+    A pack keeps every asset in a container of its own, so the container is cut
+    out whole rather than rebuilt, and the header it came out of is handed back
+    with it - the version of an extracted asset is the version of its pack.
+    """
     reader = _Reader(data, source)
     header = _read_header(reader)
-    packed: list[tuple[Asset, bytes]] = []
+    containers: list[tuple[bytes, bytes, Kuid]] = []
     for asset in assets:
         if asset.source != source:
             raise ChumpError(f"{asset.source} is not {source}")
-        span = _asset_span(data, source, asset)
-        packed.append((asset, _pack_with_header(header, span, asset.kuid)))
-    return packed
+        containers.append((header, _asset_span(data, source, asset), asset.kuid))
+    return containers
 
 
 def asset_contents(source: str | Path, assets: list[Asset] | None = None) -> list[AssetContents]:
@@ -642,51 +683,122 @@ def _pack(source: Path, data: bytes, asset: Asset, wanted: Kuid) -> bytes:
     return _pack_with_header(_read_header(reader), _asset_span(data, source, asset), wanted)
 
 
+def _tag_header(name: str, tag_type: int, payload_size: int) -> bytes:
+    """A tag's length field, its name and its type byte.
+
+    The length counts the name length byte, the name and its NUL, the type byte
+    and the value - everything but itself.  The name length byte counts its own
+    NUL, which is why it is written +1.
+    """
+    encoded = name.encode(_TEXT_ENCODING)
+    if len(encoded) + 1 > 0xFF:
+        raise ChumpError(f"a tag cannot be named {name!r}: too long")
+    return (
+        struct.pack("<I", 1 + len(encoded) + 1 + 1 + payload_size)
+        + bytes((len(encoded) + 1,))
+        + encoded
+        + b"\x00"
+        + bytes((tag_type,))
+    )
+
+
+def _container_tag(name: str, payload: bytes) -> bytes:
+    """A container tag holding ``payload``: its sub-tags, length fields included."""
+    return _tag_header(name, CONTAINER, len(payload)) + payload
+
+
+def _kuid_tag(name: str, kuid: Kuid) -> bytes:
+    return _tag_header(name, KUID, KUID_BYTES) + kuid.kuid_bytes
+
+
+def _string_tag(name: str, text: str) -> bytes:
+    encoded = text.encode(_TEXT_ENCODING)
+    # a string tag counts its NUL as part of its value
+    return _tag_header(name, STRING, len(encoded) + 1) + encoded + b"\x00"
+
+
+def _int_tag(name: str, value: int) -> bytes:
+    return _tag_header(name, INT32, 4) + struct.pack("<i", value)
+
+
+def _trailer(kuids: list[Kuid]) -> bytes:
+    """The tags a pack closes with, naming every asset it holds.
+
+    ``contents-table`` is the pack's index: one kuid per asset, named by its
+    place in the pack rather than by anything of its own.  An empty
+    ``kuid-table`` and ``obsolete-table``, ``kind "archive"``,
+    ``package-version`` and ``username "unknown"`` follow, because that is the
+    order and the shape the game's own packs are written in - and a pack that
+    leaves them out is a pack the game will not load.
+    """
+    entries = b"".join(
+        _kuid_tag(str(place), kuid) for place, kuid in enumerate(kuids)
+    )
+    return (
+        _container_tag("contents-table", entries)
+        + _container_tag("kuid-table", b"")
+        + _container_tag("obsolete-table", b"")
+        + _string_tag("kind", "archive")
+        + _int_tag("package-version", 1)
+        + _string_tag("username", "unknown")
+    )
+
+
 def pack_asset(header: bytes, container_name: str, payload: bytes, kuid: Kuid) -> bytes:
     """One asset's tags, wrapped in the containers a CDP pack is made of.
 
     A CDP already holds its assets in a container tag named after the kuid, so
     :func:`extract_assets` copies that tag and wraps what it copied.  A CMPA
     record has no such tag - its asset's tags are the top level of the record's
-    chump document - so the tag naming the asset is written here first and the
-    same wrapping follows.
+    chump document - so :func:`asset_container` writes the tag naming the asset
+    first and the same wrapping follows.
 
     ``header`` is the twelve bytes of the chump document the asset came from,
     kept so an extracted asset carries the version of the file it was read out
     of; ``kuid`` is written into the closing ``contents-table``, which is how a
     pack says what it holds.
     """
-    name = container_name.encode(_TEXT_ENCODING)
-    if len(name) > 0xFF:
+    return _pack_with_header(header, asset_container(container_name, payload), kuid)
+
+
+def asset_container(container_name: str, payload: bytes) -> bytes:
+    """One asset's tags inside the container tag a pack names them by.
+
+    A pack keeps each asset in a container named after its kuid, so an asset
+    read out of a CMPA record - which keeps those tags loose - has the container
+    written around them before it goes into a pack, whether that pack holds one
+    asset or twenty.
+    """
+    if len(container_name.encode(_TEXT_ENCODING)) + 1 > 0xFF:
         raise ChumpError(f"an asset container cannot be named {container_name!r}: too long")
-    # a tag's length counts its name length byte, the name and its NUL, the
-    # type byte and the value - and the type byte here is the container's 00.
-    # The name length byte counts the NUL too, which is why it is written +1.
-    tag = (
-        struct.pack("<I", len(name) + 3 + len(payload))
-        + bytes((len(name) + 1,))
-        + name
-        + b"\x00\x00"
-    )
-    return _pack_with_header(header, tag + payload, kuid)
+    return _container_tag(container_name, payload)
 
 
 def _pack_with_header(header: bytes, span: bytes, wanted: Kuid) -> bytes:
     """One asset's bytes, wrapped in a header and the closing tags a pack wants."""
-    total = HEADER_SIZE + _ASSETS_HEADER_SIZE + len(span) + len(_TRAILER)
+    return _document(header, [span], [wanted])
+
+
+def _document(header: bytes, spans: list[bytes], kuids: list[Kuid]) -> bytes:
+    """The assets' containers, a header in front of them and the closing tags behind.
+
+    ``spans`` are whole container tags, each already named after the asset it
+    holds, and ``kuids`` says what the pack holds in that same order - the
+    ``contents-table`` writes exactly that list.
+    """
+    body = b"".join(spans)
+    trailer = _trailer(kuids)
+    total = HEADER_SIZE + _ASSETS_HEADER_SIZE + len(body) + len(trailer)
 
     out = bytearray(header)
     # the content length counts everything after the length field itself
     out += struct.pack("<I", total - HEADER_SIZE)
-    # the "assets" container the asset goes in, whose length counts its
+    # the "assets" container the assets go in, whose length counts its
     # sub-tags but not its own length field: the closing tags are its
     # siblings, not its children, which is how the game reads a pack back
-    out += struct.pack("<I", _ASSETS_HEADER_SIZE - 4 + len(span))
+    out += struct.pack("<I", _ASSETS_HEADER_SIZE - 4 + len(body))
     out += b"\x07assets\x00\x00"
-    out += span
-
-    trailer = bytearray(_TRAILER)
-    trailer[_TRAILER_KUID_OFFSET:_TRAILER_KUID_OFFSET + KUID_BYTES] = wanted.kuid_bytes
+    out += body
     out += trailer
     return bytes(out)
 

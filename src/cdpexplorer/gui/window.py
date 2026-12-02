@@ -59,6 +59,7 @@ from ..chump import (
     ChumpError,
     SavePolicy,
     extract_assets,
+    pack_assets,
     target_path,
     write_asset,
 )
@@ -126,6 +127,22 @@ _CDP_FILTER = "CDP files (*.cdp);;CDP2 files (*.cdp2)"
 #: the endings that are taken off the name the extraction dialog was answered
 #: with and put back on by :func:`cdpexplorer.chump.write_asset`
 _WRITE_SUFFIXES = (".cdp", ".cdp2")
+
+
+def _written_suffix(typed: str, chosen: str) -> str:
+    """The ending a save dialog's answer is written under.
+
+    A name that already carries one of the two pack endings is written under
+    that one, because the person typed it.  A name that says nothing takes the
+    kind the dialog was left on: the two endings are the same container, so the
+    choice is about what somebody sees in a folder, and the kind they picked out
+    of the dialog is the answer to that.  A loose ``.chump`` is the one kind this
+    program cannot write, so a name ending that way is a name and nothing more,
+    and the default ``.cdp`` goes on the end of it.
+    """
+    if typed in _WRITE_SUFFIXES:
+        return typed
+    return ".cdp2" if "cdp2" in (chosen or "").lower() else ".cdp"
 
 
 class _Unpack(NamedTuple):
@@ -290,6 +307,7 @@ class CdpWindow(QMainWindow):
         self._add(file_menu, "Export Asset &details...", "Ctrl+E", self.export_all_details)
         file_menu.addSeparator()
         self._add(file_menu, "Extract as &individual CDPs...", "Ctrl+X", self.extract_all)
+        self._add(file_menu, "&Pack to CDP...", "Ctrl+P", self.pack_all)
         self._add(file_menu, "&Unpack all files to...", "Ctrl+U", self.unpack_all)
         file_menu.addSeparator()
         self._add(file_menu, "E&xit", "Alt+F4", self.close)
@@ -358,14 +376,22 @@ class CdpWindow(QMainWindow):
         two items sharing a key never compete for the key: what is on screen is
         what the key does.
 
-        Extracting and unpacking have no shortcut here: Ctrl+X and Ctrl+U belong
-        to the File menu's "Extract as individual CDPs..." and "Unpack all files
-        to...", which are the same two jobs asked about the opened packs as a
-        whole, and one key cannot mean two things at once.
+        Extracting, packing and unpacking have no shortcut here: Ctrl+X and
+        Ctrl+U belong to the File menu's "Extract as individual CDPs..." and
+        "Unpack all files to...", which are the same two jobs asked about the
+        opened packs as a whole, and one key cannot mean two things at once.
 
-        A ``None`` in a group is the line between its copies and the rest.  The
-        item both halves have, "Copy Asset details", is written twice: a menu
-        keeps one item in one place, and the two halves put it in different
+        Packing sits between the two because it is the extraction asked the other
+        way round: a run of assets gathered into one file rather than a pack
+        taken apart into many.  It is only on the listing's half of the menu, and
+        on the tree's root and pack branches, because one asset on its own is one
+        pack already, which is what "Extract as individual CDP..." writes.
+
+        A ``None`` in a group is a line between its kinds of command: the copies
+        from the exports, and the exports from the extracting, packing and
+        unpacking at the end, which are the jobs that write files rather than
+        words.  The item both halves have, "Copy Asset details", is written twice:
+        a menu keeps one item in one place, and the two halves put it in different
         places.
 
         The third group is the shortest, because there is less to ask of a file
@@ -390,7 +416,9 @@ class CdpWindow(QMainWindow):
             self._asset_action("E&xport KUID list...", None, self._export_kuids),
             self._asset_action("Export &Asset list...", None, self._export_names),
             self._asset_action("Export Asset details...", None, self._export_rows),
+            None,
             self._asset_action("Extract as individual &CDPs...", None, self._extract_these),
+            self._asset_action("&Pack to CDP...", None, self._pack_these),
             self._asset_action("Unpack &files to...", None, self._unpack_these),
         ]
         self._content_items = [
@@ -1180,9 +1208,11 @@ class CdpWindow(QMainWindow):
 
         Two endings are offered, because both are the same container: the asset
         comes out as a ``.cdp`` or as a ``.cdp2`` under whichever name it was
-        given, which is how the game's own packs arrive.  A loose ``.chump`` is
-        the one kind that cannot be written, so a name ending that way is taken
-        as a name and written as a ``.cdp``.
+        given, which is how the game's own packs arrive.  The name typed decides
+        between them when it carries an ending of its own, and the kind the
+        dialog is left on decides when it does not.  A loose ``.chump`` is the
+        one kind that cannot be written, so a name ending that way is taken as a
+        name and written as a ``.cdp``.
 
         The name the dialog starts with is the one the settings ask for, less
         the ending that :func:`cdpexplorer.chump.write_asset` puts back on; the
@@ -1194,14 +1224,14 @@ class CdpWindow(QMainWindow):
         """
         folder = Path(asset.source).parent if asset.source else Path(self._last_folder())
         suggested = str(folder / self._name_without_suffix(asset))
-        name, _ = QFileDialog.getSaveFileName(
+        name, chosen_kind = QFileDialog.getSaveFileName(
             self, "Extract as individual CDP", suggested, _CDP_FILTER
         )
         if not name:
             return
         typed = Path(name).suffix.lower()
         base = name[: -len(typed)] if typed in _OPEN_SUFFIXES else name
-        suffix = typed if typed in _WRITE_SUFFIXES else ".cdp"
+        suffix = _written_suffix(typed, chosen_kind)
         try:
             packed = extract_assets(asset.source, [asset])
             written = write_asset(packed[0][1], base, SavePolicy.RENAME, suffix)
@@ -1247,6 +1277,79 @@ class CdpWindow(QMainWindow):
             f"Extracting {len(assets)} assets to {directory}...",
         )
         worker.start()
+
+    # ------------------------------------------------------------------
+    # packing: a run of assets written as one CDP
+    # ------------------------------------------------------------------
+    def _pack_these(self) -> None:
+        """Write the assets asked about out into one CDP file.
+
+        The item above it takes a pack apart into one file per asset; this one
+        gathers the run into a single pack, which is what somebody putting a set
+        of assets together for the game asks for.  It belongs to the listing's
+        half of the menu and to the tree's root and pack branches: one asset
+        picked out is one pack already, and "Extract as individual CDP..."
+        already writes that file.
+        """
+        chosen = self._asked_many()
+        if chosen:
+            self._pack(chosen)
+
+    def pack_all(self) -> None:
+        """File menu: every opened asset, written into one CDP file."""
+        assets = self._whole_listing("pack")
+        if assets:
+            self._pack(assets)
+
+    def _pack(self, assets: list[Asset]) -> None:
+        """Ask for one file, and write every one of these assets inside it.
+
+        One name rather than a folder, so there is no run of files already in the
+        way to ask about first: the dialog has asked about the one file it was
+        answered with, and a name that is somehow still standing gets a number
+        added, because a file asked for by name is a file that is wanted and
+        nothing here quietly replaces what a person already has.
+
+        The answer arrives in one go, which is also how a mistake arrives: a run
+        that turns out to name one kuid twice - the same asset open in two packs
+        - is refused by the packer before anything is written, and the box says
+        which kuid.  One file is written either way, so this stays on the
+        window's own thread: an extraction needs a thread because it writes a
+        file per asset, and this writes one.
+        """
+        name, chosen_kind = QFileDialog.getSaveFileName(
+            self, "Pack to CDP", self._pack_name_for(assets), _CDP_FILTER
+        )
+        if not name:
+            return
+        typed = Path(name).suffix.lower()
+        base = name[: -len(typed)] if typed in _OPEN_SUFFIXES else name
+        try:
+            written = write_asset(
+                pack_assets(assets), base, SavePolicy.RENAME, _written_suffix(typed, chosen_kind)
+            )
+        except (ChumpError, OSError) as exc:
+            self.status_message(f"Could not write {name}: {exc}")
+            QMessageBox.warning(self, DISPLAY_NAME, f"Could not write the CDP file:\n{exc}")
+            return
+        self.status_message(f"Wrote {written}.")
+
+    def _pack_name_for(self, assets: list[Asset]) -> str:
+        """The name the pack dialog starts with.
+
+        Assets out of one file are offered that file's own name in that file's
+        own folder, because the usual ask is "these few assets of this pack, as a
+        pack of their own", and a name already standing there is answered by the
+        ending a number, never by a replacement.  Assets from several files have
+        no name of their own to take, so they are offered a plain one in the last
+        folder that was worked in.  No ending is part of the answer:
+        :func:`cdpexplorer.chump.write_asset` puts one on.
+        """
+        origins = {Path(asset.source) for asset in assets if asset.source}
+        if len(origins) == 1:
+            origin = origins.pop()
+            return str(origin.parent / origin.stem)
+        return str(Path(self._last_folder()) / "New pack")
 
     # ------------------------------------------------------------------
     # unpacking: the files an asset carries, as files of their own
