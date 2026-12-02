@@ -13,15 +13,16 @@ a row came from, and a CSV keeps the column because a saved file has no tree
 beside it.
 
 Two filters, anded. The box above the table (:mod:`.filter`) matches text in
-the columns; :meth:`set_file_filter` shows one pack's assets because something
-in the tree (:mod:`.tree`) was picked. Both hide rows rather than removing
-them, and both are remembered, so the listing stays as it was and clearing a
-filter shows everything again.
+the columns, or one exact value when a Statistics bar was double-clicked;
+:meth:`set_file_filter` shows one pack's assets because something in the tree
+(:mod:`.tree`) was picked. Both hide rows rather than removing them, and both
+are remembered, so the listing stays as it was and clearing a filter shows
+everything again.
 """
 
 from __future__ import annotations
 
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView
@@ -102,6 +103,8 @@ class AssetTable(QTableWidget):
         self.filter_text = ""
         #: which column that filter looks in, None for every column at once
         self.filter_column: int | None = None
+        #: an exact test set by a Statistics bar, when one was double-clicked
+        self.asset_filter: Callable[[Asset], bool] | None = None
         #: the one file whose assets are shown, empty for every opened file
         self.file_filter = ""
 
@@ -317,15 +320,24 @@ class AssetTable(QTableWidget):
                 return row
         return -1
 
-    def set_filter(self, text: str, column: int | None = None) -> int:
+    def set_filter(
+        self,
+        text: str,
+        column: int | None = None,
+        *,
+        asset_filter: Callable[[Asset], bool] | None = None,
+    ) -> int:
         """Show only the rows saying ``text``; returns how many do.
 
         ``column`` is the one column to look in, or None to look in every
-        column at once.  The table remembers both, so a sort or a newly
-        opened file leaves the listing filtered exactly as it was.
+        column at once.  ``asset_filter`` is an exact test instead of a text
+        match, which is how a double-clicked Statistics bar asks for the assets
+        behind it.  The table remembers both, so a sort or a newly opened file
+        leaves the listing filtered exactly as it was.
         """
         self.filter_text = text
         self.filter_column = column
+        self.asset_filter = asset_filter
         self.apply_filter()
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
 
@@ -363,6 +375,12 @@ class AssetTable(QTableWidget):
         for row in range(first, self.rowCount()):
             if not self._from_the_picked_file(row):
                 self.setRowHidden(row, True)
+                continue
+            if self.asset_filter is not None:
+                asset = self.asset_at(row)
+                self.setRowHidden(
+                    row, asset is None or not self.asset_filter(asset)
+                )
                 continue
             if not needle:
                 self.setRowHidden(row, False)

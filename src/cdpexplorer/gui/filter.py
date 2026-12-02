@@ -11,11 +11,15 @@ each asset holds.
 
 "Apply on" narrows the filter from every column to the one the person picks,
 so a kind, a region or a build can be isolated without writing a pattern.
+A double-clicked Statistics bar uses the same two controls to show one exact
+value, including every asset in a semicolon-separated region or era list.
 The table remembers both halves and re-applies them whenever rows are added
 or taken away.
 """
 
 from __future__ import annotations
+
+from typing import Callable
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
@@ -26,7 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..asset import GRID_COLUMNS
+from ..asset import GRID_COLUMNS, Asset
 from .table import AssetTable
 
 __all__ = ["FilterBar"]
@@ -44,6 +48,9 @@ class FilterBar(QWidget):
     def __init__(self, table: AssetTable, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.table = table
+        #: while a Statistics property is being written into the box, the two
+        #: widgets still need their own signals so Qt can show the clear button
+        self._setting_property = False
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 4, 6, 2)
@@ -67,6 +74,31 @@ class FilterBar(QWidget):
 
     def _refilter(self) -> None:
         """Show only the rows the box says, in the column the dropdown picked."""
+        if self._setting_property:
+            return
         column = self.columns.currentIndex() - 1
         self.table.set_filter(self.filter_field.text(), None if column < 0 else column)
+        self.refiltered.emit()
+
+    def filter_property(
+        self,
+        column_name: str,
+        text: str,
+        asset_filter: Callable[[Asset], bool],
+    ) -> None:
+        """Show one exact property value, as a double-clicked Statistics bar asks.
+
+        The box and the dropdown say what is being shown, so the ordinary clear
+        button and a change of column take the listing back to text filtering.
+        """
+        index = self.columns.findText(column_name)
+        if index < 0:
+            return
+        self._setting_property = True
+        try:
+            self.columns.setCurrentIndex(index)
+            self.filter_field.setText(text)
+        finally:
+            self._setting_property = False
+        self.table.set_filter(text, index - 1, asset_filter=asset_filter)
         self.refiltered.emit()

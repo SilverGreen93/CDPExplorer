@@ -17,6 +17,8 @@ Two things can be taken away from the window: the graph itself as a PNG, and the
 numbers behind it as a CSV that another program can draw again.  Both exports
 are about the tab on show, not all six at once - a graph is exported as it is
 seen, and a CSV is a table with one column for the answer and one for the count.
+Double-clicking a bar asks the listing behind the window to show only the assets
+that made that bar.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPalette
 from PyQt6.QtWidgets import (
     QDialog,
@@ -50,6 +52,7 @@ from .resources import DISPLAY_NAME
 __all__ = [
     "BarChart",
     "StatisticsDialog",
+    "asset_matches",
     "counts_csv_text",
     "statistics_counts",
 ]
@@ -86,6 +89,20 @@ def _listed(text: str) -> tuple[str, ...]:
     values = (piece.strip() for piece in text.split(";"))
     answers = tuple(dict.fromkeys(value for value in values if value))
     return answers or (_NOTHING,)
+
+
+def asset_matches(title: str, label: str, asset: Asset) -> bool:
+    """Whether ``asset`` belongs in the ``label`` bar of the ``title`` graph.
+
+    This asks the same question :func:`statistics_counts` asked, so a bar that
+    was double-clicked finds exactly the assets that made it.  A region or era
+    list still puts the asset in every one of its bars, and a missing answer is
+    found under ``N/A``.
+    """
+    for tab_title, answer in _TABS:
+        if tab_title == title:
+            return label in answer(asset)
+    return False
 
 
 #: the tabs whose answers are short enough to read straight across.  Author
@@ -150,8 +167,11 @@ class BarChart(QWidget):
     through 45 degrees otherwise; either way every bar keeps its label, even
     when the labels have to be elided or squeezed together to fit.  Hovering a
     bar names it in a tooltip, which is how a label cut short can still be read
-    in full.
+    in full.  Double-clicking a bar asks for the assets behind it.
     """
+
+    #: a bar was double-clicked: this graph's title and the answer it draws
+    bar_activated = pyqtSignal(str, str)
 
     #: room around the bars: numbers on the left, a title above, labels below
     MARGIN_LEFT = 58
@@ -214,6 +234,16 @@ class BarChart(QWidget):
         self._hovered = -1
         self.setToolTip("")
         self.update()
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Double-clicking a bar asks for the assets that made it."""
+        index = self._bar_at(event.position())
+        if index < 0:
+            super().mouseDoubleClickEvent(event)
+            return
+        label, _count = self._counts[index]
+        self.bar_activated.emit(self._title, label)
+        event.accept()
 
     def _bar_at(self, point: QPointF) -> int:
         for index, bar in enumerate(self._bars):
@@ -418,6 +448,9 @@ class StatisticsDialog(QDialog):
     are open.
     """
 
+    #: a bar was double-clicked: the tab's title and the answer it draws
+    filter_requested = pyqtSignal(str, str)
+
     def __init__(
         self,
         assets: Sequence[Asset],
@@ -450,11 +483,21 @@ class StatisticsDialog(QDialog):
         for title, counts in statistics_counts(assets):
             chart = BarChart(self.tabs, horizontal_labels=title in _HORIZONTAL_LABEL_TABS)
             chart.set_data(title, counts)
+            chart.bar_activated.connect(self.filter_requested.emit)
             # the graph is the tab, so it grows and shrinks with the window
             # instead of needing a scrollbar to reach the rest of itself
             self.tabs.addTab(chart, title)
             self.charts.append(chart)
         self.tabs.currentChanged.connect(self._tab_changed)
+
+        self.hint = QLabel(
+            "Double-click any bar to filter the assets with the property.", self
+        )
+        self.hint.setObjectName("statistics-hint")
+        self.hint.setWordWrap(False)
+        self.hint.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
 
         self.status = QLabel(self)
         self.status.setObjectName("statistics-status")
@@ -467,6 +510,7 @@ class StatisticsDialog(QDialog):
         close_button.clicked.connect(self.accept)
 
         buttons = QHBoxLayout()
+        buttons.addWidget(self.hint)
         buttons.addWidget(self.status, 1)
         buttons.addWidget(self.export_graph_button)
         buttons.addWidget(self.export_data_button)

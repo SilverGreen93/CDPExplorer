@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QHeaderView,
     QMenu,
     QMessageBox,
+    QToolButton,
     QTreeWidget,
 )
 
@@ -79,6 +80,7 @@ from cdpexplorer.gui.window import _OPEN_SUFFIXES  # noqa: E402
 from cdpexplorer.gui.settings_dialog import SettingsDialog  # noqa: E402
 from cdpexplorer.gui.statistics import (  # noqa: E402
     StatisticsDialog,
+    asset_matches,
     counts_csv_text,
     statistics_counts,
 )
@@ -1816,6 +1818,73 @@ def test_region_and_era_lists_count_an_asset_in_every_named_group():
 
     assert counts["By Region"] == [("Poland", 2), ("N/A", 1), ("UK", 1)]
     assert counts["By Era"] == [("1950s", 2), ("1960s", 1), ("N/A", 1)]
+
+
+def test_a_statistics_bar_matches_only_the_assets_that_made_it():
+    track = Asset(kuid=Kuid("<kuid:1:1>"), kind="track", category_era="1960s")
+    trackmarker = Asset(kuid=Kuid("<kuid:1:2>"), kind="trackmarker")
+    listed = Asset(
+        kuid=Kuid("<kuid:1:3>"),
+        kind="scenery",
+        category_region="UK; Poland",
+        category_era="",
+    )
+
+    assert asset_matches("By Kind", "track", track)
+    assert not asset_matches("By Kind", "track", trackmarker)
+    assert asset_matches("By Region", "Poland", listed)
+    assert asset_matches("By Region", "UK", listed)
+    assert not asset_matches("By Region", "France", listed)
+    assert asset_matches("By Era", "N/A", listed)
+    assert not asset_matches("By Era", "N/A", track)
+
+
+def test_double_clicking_a_statistics_bar_filters_every_opened_file(two_packs, qapp):
+    on_screen(two_packs, qapp)
+    first_file = branch(two_packs, "5kuids.cdp")
+    two_packs.file_tree.setCurrentItem(first_file)
+    picked(two_packs, first_file)
+    assert two_packs.lbl_count.text() == "5 of 6 assets."
+
+    two_packs.show_statistics()
+    qapp.processEvents()
+    box = two_packs.statistics
+    try:
+        assert box is not None
+        assert (
+            box.hint.text()
+            == "Double-click to filter the assets by specific property."
+        )
+        box.tabs.setCurrentIndex(1)
+        chart = box.current_chart()
+        chart.repaint()
+        index = [label for label, _count in chart.counts()].index("scenery")
+        bar = chart._bars[index]
+
+        QTest.mouseDClick(
+            chart,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            bar.center().toPoint(),
+        )
+        qapp.processEvents()
+
+        assert two_packs.file_tree.currentItem() is two_packs.file_tree.topLevelItem(0)
+        assert two_packs.table.file_filter == ""
+        assert two_packs.filter_bar.columns.currentText() == "Kind"
+        assert two_packs.filter_bar.filter_field.text() == "scenery"
+        assert two_packs.lbl_count.text() == "2 of 6 assets."
+        assert box.isVisible()
+
+        clear_button = two_packs.filter_bar.filter_field.findChild(QToolButton)
+        assert clear_button is not None
+        assert clear_button.isVisible()
+        clear_button.click()
+        qapp.processEvents()
+        assert two_packs.filter_bar.filter_field.text() == ""
+        assert two_packs.lbl_count.text() == "6 assets."
+    finally:
+        box.close()
 
 
 def test_builds_are_ordered_by_number_rather_than_by_count():

@@ -254,8 +254,12 @@ can offer them back.
   answer with the number of assets above it, and every bar keeps its category
   label however narrow the window is. Class, Build, Region and Era read their
   labels straight across, while Author and Kind turn theirs down out of the way;
-  hovering a bar names it in a tooltip when its label had to be shortened.
-  Author bars use the names the Author column shows; a missing Kind, Class,
+  hovering a bar names it in a tooltip when its label had to be shortened, and
+  double-clicking a bar narrows the main listing to exactly the assets that made
+  it - a hint at the bottom of the window says so. The tree goes back to "All
+  opened files" at the same time, so the filter covers every open pack rather
+  than only the file branch last picked. Author bars use the names the
+  Author column shows; a missing Kind, Class,
   Region or Era tag joins an `N/A` bar rather than leaving those assets out.
   Region and Era tags may name several values separated by semicolons: the
   asset counts once in each named group, with spaces trimmed and repeats in the

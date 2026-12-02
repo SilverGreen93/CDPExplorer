@@ -74,7 +74,7 @@ from .filter import FilterBar
 from .open import OpenWorker
 from .resources import APP_TITLE, DISPLAY_NAME, DROP_HINT, window_icon
 from .settings_dialog import SettingsDialog
-from .statistics import StatisticsDialog
+from .statistics import StatisticsDialog, asset_matches
 from .table import AssetTable
 from .tree import (
     ASSET_FILE_ROLE,
@@ -1662,12 +1662,28 @@ class CdpWindow(QMainWindow):
             self.statistics.close()
             self.statistics = None
         box = StatisticsDialog(list(assets), self, self._last_folder())
+        box.filter_requested.connect(self._filter_by_statistic)
         box.finished.connect(self._statistics_finished)
         self.statistics = box
         # modeless: the listing stays usable while the graphs are open
         box.show()
         box.raise_()
         box.activateWindow()
+
+    def _filter_by_statistic(self, title: str, label: str) -> None:
+        """A double-clicked Statistics bar narrows the listing to its assets."""
+        root = self.file_tree.topLevelItem(0)
+        if root is not None:
+            self.file_tree.setCurrentItem(root)
+            self.file_tree.scrollToItem(root)
+        self._show_file("")
+        column = title.removeprefix("By ")
+        self.filter_bar.filter_property(
+            column,
+            label,
+            lambda asset: asset_matches(title, label, asset),
+        )
+        self.status_message(f"Showing assets whose {column.lower()} is {label}.")
 
     def _statistics_finished(self, _result: int) -> None:
         """Forget the Statistics window once it has been closed."""
