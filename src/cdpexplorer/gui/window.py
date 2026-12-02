@@ -223,7 +223,7 @@ class CdpWindow(QMainWindow):
         self.file_tree = FileTree()
         self.file_tree.file_chosen.connect(self._show_file)
         self.file_tree.asset_chosen.connect(
-            lambda kuid: self.table.select_asset(kuid)
+            lambda kuid, source: self.table.select_asset(kuid, source)
         )
         panel = QWidget()
         left = QVBoxLayout(panel)
@@ -1090,6 +1090,10 @@ class CdpWindow(QMainWindow):
         than an asset of its own, which is why that branch brings up the short
         menu rather than the asset's own.  A branch with no asset at or above it
         has no rows to answer with, which is what an empty answer says.
+
+        One kuid open in two packs answers with the asset this branch hangs
+        under, not with the first row that spells the same kuid: the file above
+        the branch says which of the two the cursor was on.
         """
         if item is self.file_tree.topLevelItem(0):
             return self.table.assets
@@ -1099,7 +1103,9 @@ class CdpWindow(QMainWindow):
         branch = _asset_branch_of(item)
         if branch is None:
             return []
-        row = self.table.row_for_kuid(str(branch.data(0, ASSET_KUID_ROLE)))
+        row = self.table.row_for_kuid(
+            str(branch.data(0, ASSET_KUID_ROLE)), _file_of_branch(branch)
+        )
         asset = self.table.asset_at(row) if row >= 0 else None
         return [asset] if asset is not None else []
 
@@ -1961,6 +1967,23 @@ def _asset_branch_of(item) -> QTreeWidgetItem | None:
             return item
         item = item.parent()
     return None
+
+
+def _file_of_branch(item) -> str:
+    """The file a branch of the tree hangs under, as the listing spells it.
+
+    Empty when nothing above it names a file - the root, or a tree built by hand
+    - which leaves a kuid to answer on its own.  The name matters the moment two
+    open packs hold the same kuid: the branch says which of the two a click on
+    that kuid was about.
+    """
+    parent = item.parent()
+    while parent is not None:
+        source = parent.data(0, FILE_SOURCE_ROLE)
+        if source is not None:
+            return str(source)
+        parent = parent.parent()
+    return ""
 
 
 def _within_asset(item) -> tuple[str, bool]:

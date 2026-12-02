@@ -314,32 +314,43 @@ class AssetTable(QTableWidget):
     # ------------------------------------------------------------------
     # filtering
     # ------------------------------------------------------------------
-    def select_asset(self, kuid_text: str) -> bool:
+    def select_asset(self, kuid_text: str, source: str | None = None) -> bool:
         """Put the selection on the row whose kuid is ``kuid_text``.
 
         A row the filter has tucked away is shown again first, so a pick in
         the file tree always lands where the eyes can see it.
-        """
-        for row in range(self.rowCount()):
-            item = self.item(row, COL_KUID)
-            if item is not None and item.text() == kuid_text:
-                self.setRowHidden(row, False)
-                self.selectRow(row)
-                self.scrollToItem(item)
-                return True
-        return False
 
-    def row_for_kuid(self, kuid_text: str) -> int:
+        ``source`` is the file the pick stood under.  Two open packs can hold
+        the same kuid, and then the kuid alone does not say which row is meant:
+        a click inside one file's branch means that file's asset, and the other
+        copy stays tucked away rather than being pulled back on screen.
+        """
+        row = self.row_for_kuid(kuid_text, source)
+        if row < 0:
+            return False
+        self.setRowHidden(row, False)
+        self.selectRow(row)
+        self.scrollToItem(self.item(row, COL_KUID))
+        return True
+
+    def row_for_kuid(self, kuid_text: str, source: str | None = None) -> int:
         """The row whose kuid is ``kuid_text``, or -1 when none is.
 
         The row is not shown or selected: this only says where it is, which is
         what a right click in the file tree asks - which asset does this
         branch stand for?
+
+        ``source`` asks for the asset of one file, which is the answer when the
+        same kuid is open twice over: the branch that was clicked on hangs under
+        one of the two files, and that is the asset it stands for.
         """
         for row in range(self.rowCount()):
             item = self.item(row, COL_KUID)
-            if item is not None and item.text() == kuid_text:
-                return row
+            if item is None or item.text() != kuid_text:
+                continue
+            if source and str(self.assets[item.data(_ASSET_INDEX)].source) != source:
+                continue
+            return row
         return -1
 
     def set_filter(

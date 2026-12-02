@@ -1509,6 +1509,127 @@ def test_picking_an_asset_selects_its_row_in_the_narrowed_listing(two_packs):
 
 
 # ---------------------------------------------------------------------------
+# the same pack open twice: every kuid has a twin
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def same_pack_twice(window, tmp_path):
+    """One pack opened under two names, so each kuid sits in two branches.
+
+    That is what a download and its copy look like to the window: two files,
+    each branch of the tree holding the same run of kuids, and two rows of the
+    listing for every one of them.
+    """
+    twin = tmp_path / "New pack 2.cdp"
+    twin.write_bytes((SAMPLES / "5kuids.cdp").read_bytes())
+    window.open_paths([str(SAMPLES / "5kuids.cdp"), str(twin)])
+    wait_for_open(window)
+    assert window.lbl_count.text() == "10 assets."
+    return window
+
+
+def shown_assets(window) -> list[tuple[str, str]]:
+    """Every row on screen: which file its asset came from, and its kuid."""
+    return [
+        (window.table.asset_at(row).source.name, window.table.asset_at(row).kuid_text)
+        for row in range(window.table.rowCount())
+        if not window.table.isRowHidden(row)
+    ]
+
+
+def test_the_second_copy_offers_only_its_own_assets(same_pack_twice):
+    """Five of the ten, all of them the copy that was clicked on."""
+    picked(same_pack_twice, branch(same_pack_twice, "New pack 2.cdp").child(0))
+
+    assert same_pack_twice.lbl_count.text() == "5 of 10 assets."
+    assert {name for name, _kuid in shown_assets(same_pack_twice)} == {"New pack 2.cdp"}
+
+
+def test_a_kuid_of_the_second_copy_selects_the_copy_not_the_first_twin(same_pack_twice):
+    """The row picked out belongs to the branch the cursor was on.
+
+    A kuid met twice is not one row the tree can name by its text alone: the
+    listing has to be asked which file the click stood under.
+    """
+    second = branch(same_pack_twice, "New pack 2.cdp")
+    picked(same_pack_twice, second.child(2))
+
+    chosen = [
+        same_pack_twice.table.asset_at(index.row())
+        for index in same_pack_twice.table.selectionModel().selectedRows()
+    ]
+    assert len(chosen) == 1
+    assert chosen[0].source.name == "New pack 2.cdp"
+    assert chosen[0].kuid_text == second.child(2).text(0)
+
+
+def test_each_copy_keeps_its_own_row_when_its_kuid_is_picked(same_pack_twice):
+    """Clicking through one branch and then the other moves between the twins."""
+    first = branch(same_pack_twice, "5kuids.cdp")
+    second = branch(same_pack_twice, "New pack 2.cdp")
+
+    picked(same_pack_twice, first.child(0))
+    assert same_pack_twice.table.current_asset().source.name == "5kuids.cdp"
+    assert len(shown_assets(same_pack_twice)) == 5
+
+    picked(same_pack_twice, second.child(0))
+    assert same_pack_twice.table.current_asset().source.name == "New pack 2.cdp"
+    assert len(shown_assets(same_pack_twice)) == 5
+
+
+def test_a_right_click_on_a_kuid_of_the_second_copy_asks_about_that_copy(
+    same_pack_twice, monkeypatch, qapp
+):
+    """The menu works on the asset the branch stands for, twin and all."""
+    on_screen(same_pack_twice, qapp)
+    second = branch(same_pack_twice, "New pack 2.cdp")
+    tree = same_pack_twice.file_tree
+    kuid_branch = second.child(1)
+
+    where = branch_point(same_pack_twice, kuid_branch)
+    items = menu_of(same_pack_twice, tree, where, monkeypatch)
+
+    assert [asset.source.name for asset in items.assets] == ["New pack 2.cdp"]
+    assert [asset.kuid_text for asset in items.assets] == [kuid_branch.text(0)]
+
+
+def test_a_file_of_the_second_copy_unpacked_is_that_copy_s_file(
+    same_pack_twice, monkeypatch, qapp
+):
+    """So is a click down among that asset's files, one branch deeper."""
+    on_screen(same_pack_twice, qapp)
+    second = branch(same_pack_twice, "New pack 2.cdp")
+    texture = second.child(0).child(0)
+    tree = same_pack_twice.file_tree
+
+    where = branch_point(same_pack_twice, texture)
+    items = menu_of(same_pack_twice, tree, where, monkeypatch)
+
+    assert [request.asset.source.name for request in items.unpack.requests] == [
+        "New pack 2.cdp"
+    ]
+
+
+def test_a_double_click_on_a_twin_s_row_opens_that_copy_s_branch(same_pack_twice, qapp):
+    """The two directions have to agree, or the files on show are the other copy's.
+
+    The row says which asset and which file; the branch that opens has to be the
+    one hanging under that file, not the first one that spells the same kuid.
+    """
+    second = branch(same_pack_twice, "New pack 2.cdp")
+    row = next(
+        row
+        for row in range(same_pack_twice.table.rowCount())
+        if same_pack_twice.table.asset_at(row).source.name == "New pack 2.cdp"
+    )
+
+    double_click_row(same_pack_twice, row, qapp)
+
+    opened = same_pack_twice.file_tree.currentItem()
+    assert opened.text(0) == same_pack_twice.table.asset_at(row).kuid_text
+    assert opened.parent() is second
+
+
+# ---------------------------------------------------------------------------
 # a double click on a row opens the tree to that asset
 # ---------------------------------------------------------------------------
 def double_click_row(window, row: int, qapp) -> None:

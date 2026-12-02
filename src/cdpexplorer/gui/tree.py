@@ -76,8 +76,10 @@ ASSET_FOLDER_ROLE = Qt.ItemDataRole.UserRole + 3
 class FileTree(QTreeWidget):
     """The read-only tree of opened files, their assets and their contents."""
 
-    #: the kuid of the asset somebody picked, for the window to select in the listing
-    asset_chosen = pyqtSignal(str)
+    #: the kuid of the asset somebody picked, and the file that asset's branch
+    #: hangs under, for the window to select in the listing: the same kuid can be
+    #: open in two packs, and then the kuid alone says nothing about which
+    asset_chosen = pyqtSignal(str, str)
 
     #: the file the picked branch hangs under, empty for the root: what the
     #: listing narrows itself to
@@ -346,6 +348,10 @@ class FileTree(QTreeWidget):
         kuid, a folder, one texture inside an asset - because the question
         the eyes asked was "which pack is this from?".  The root names no
         file, which is how the whole listing comes back.
+
+        A kuid comes with that file's name beside it, because two open packs
+        can hold one kuid: the listing needs both to pick the row the cursor
+        stood over rather than the first twin it happens to come to.
         """
         source = item.data(0, FILE_SOURCE_ROLE)
         if source is None and item is not self._root:
@@ -353,7 +359,7 @@ class FileTree(QTreeWidget):
         self.file_chosen.emit(str(source or ""))
         kuid = item.data(0, ASSET_KUID_ROLE)
         if kuid:
-            self.asset_chosen.emit(str(kuid))
+            self.asset_chosen.emit(str(kuid), str(source or ""))
 
     def _owning_file(self, item: QTreeWidgetItem) -> str:
         """The file a branch deeper than the file itself belongs to.
