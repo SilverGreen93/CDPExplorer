@@ -164,258 +164,86 @@ cdpexplorer 5kuids.cdp --name-parts username --on-existing overwrite
 
 ## GUI
 
-The window is one table: a row per asset, nine columns across the top, a
-pack's assets in the order the pack holds them until a column header is clicked.
-Add packs as many times as you like - the listing grows, and the tree down the
-left says which pack each row came from. Nothing is written to disk unless a
-menu item asks for it; the one thing remembered without being asked is which
-packs were opened lately, in `recent.json` beside the settings, so the File menu
-can offer them back.
+The window is one table: a row per asset, nine columns across the top, a pack's
+assets in the order the pack holds them until a column header is clicked. Any
+number of packs can be open at once - the listing grows, and the tree down the
+left says which pack each row came from. Nothing is written to disk until a
+menu item asks for it; the only thing remembered unasked is which packs were
+opened lately, so the File menu can offer them back.
 
-- **File**: Open file... (Ctrl+O), Recent files - the packs opened lately, newest
-  first, with *Clear list* under them; Close all (Ctrl+W). Below a line, Export
-  KUID list..., Export Asset list... and Export Asset details... (Ctrl+E); below
-  another line, Extract as individual CDPs... (Ctrl+X) - every asset on the
-  listing, one file each, into a folder you name - and Unpack all files to...
-  (Ctrl+U), which takes the files out of the assets instead of the assets out of
-  the pack: a folder per asset, named by the same pattern Settings... names an
-  extracted asset by, with that asset's textures, meshes and scripts inside it in
-  the folders the asset itself holds; then Exit (Alt+F4). Everything
-  under the first line works on the opened packs as a whole - the root of the
-  tree on the left - so whatever the listing has selected, and whatever the two
-  filter boxes have hidden, does not change what is written. The open dialog
-  leads with *All supported files (`*.cdp *.cdp2 *.chump *.cmpa`)* and then
-  offers the four kinds apart. A `.cdp`, `.cdp2`, `.chump` or `.cmpa` dropped
-  anywhere on the window is the same as Open file..., and a pack named on the
-  command line is read before the window even appears, which is what "Open with
-  CDP Explorer" does. An archive opens as one branch of the tree, and its assets
-  come in the order the archive holds them in its records, which need not be the
-  order the same assets sit in a pack. Recent files holds the last ten packs
-  opened, newest first, a pack opened twice named once, and *Clear list* under
-  them; choosing a name reads that pack exactly as Open file... would, added to
-  what is already listed. A pack that has gone missing - a drive that is away, a
-  download that was tidied up - stays listed but greyed out, rather than promise
-  something that will fail, and two packs of one name are written out in full,
-  because `copy.cdp` twice over is two entries nobody can tell apart.
+- **File**: Open file... (Ctrl+O), Recent files, Close all (Ctrl+W); Export
+  KUID list..., Export Asset list... and Export Asset details... (Ctrl+E);
+  Extract as individual CDPs... (Ctrl+X) - one file per asset into a folder you
+  name - and Unpack all files to... (Ctrl+U), which takes the files *out of*
+  the assets instead of the assets out of the pack: a folder per asset, holding
+  its textures, meshes and scripts; then Exit. Everything past the opening
+  works on the opened packs as a whole, so what the listing has selected and
+  what the filters have hidden does not change what is written. Files dropped
+  anywhere on the window open as Open file... does, and a pack named on the
+  command line is read before the window appears.
 - **Edit**: Copy KUID list (Ctrl+K), Copy Asset list (Ctrl+L) and Copy Asset
-  details - the whole listing again, in the three shapes the Assets menu copies
-  it in: one run of kuids, one line per asset, or CSV rows in the grid's
-  columns, Filename and all when more than one pack is open; then Settings...
-  (Ctrl+,).
-- **Assets**, calling itself **Asset** while one row is picked out, is the menu
-  a right click shows, filled from the same list of commands, so the words and
-  the shortcuts are the same in both places - and the word in the bar says which
-  half is coming before it is opened. One row picked out gives that asset's items
-  - Copy KUID (Ctrl+C), Copy Asset (kuid and name together, Ctrl+I), Copy Asset
-  details (the row as CSV text), Extract as individual CDP..., which asks for
-  one file to write and offers both `*.cdp` and `*.cdp2` - one container under
-  either ending, and the ending you type is the ending that gets written - and
-  Unpack files to..., which writes that asset's own files out into a folder of
-  its own. Only a
-  loose `.chump` cannot be written, so a name ending that way comes out as
-  `.cdp`. A run of rows gives the listing's items instead: the same three copies
-  for the whole group, with the same two keys on them - Ctrl+C the kuids of every
-  row picked, Ctrl+I the kuid and name of each, one per line - then Export KUID
-  list... and Export Asset list... to a `.txt` you name, Export Asset details...
-  to a `.csv` with a header row, Extract as individual CDPs... to a folder, and
-  Unpack files to... to a folder of one folder per asset.
-  The half on show follows the selection, and each of the two keys is written on
-  the item of that half that does the same thing, so Ctrl+C copies one kuid for
-  one row and a list of them for a run; the hidden half stays quiet, and the
-  grid's own Ctrl+C for copying cells is not reached. Extracting and unpacking
-  have no key of their own here: Ctrl+X and Ctrl+U are the File menu's, and they
-  ask about every opened pack rather than the rows picked out. A double-click on a
-  row opens that asset's branch in the tree, its folders with it, so everything
-  the asset holds is in sight - it writes nothing and asks for no name.
-- A right click asks about whatever is under the cursor: one row gets that
-  asset's items, several rows get the listing's. The tree answers at its root, at
-  a file and at an asset's kuid - and a file branch or the root always brings up
-  the listing's items, exports and Extract as individual CDPs... to a folder
-  included, whether the pack holds one asset or fifty, since it is the file being
-  asked about and not a row. A file's branch adds Remove after a line, the one
-  item that is not an asset command. A kuid branch is one asset and gets that
-  asset's items. The folders and files listed under a kuid are part of an asset
-  rather than assets of their own, so their menu holds the one thing there is to
-  ask of them: Unpack to... A folder brings the files it holds out as it stands,
-  under its own name, straight in the folder you choose - no folder named for the
-  asset above it, because the asset is not what was clicked on. One file asks for
-  the name to write it to, starting at its own name, since a texture unpressed is
-  a `.tga` and a mesh is a `.im` and what you type is what gets written. The
-  asset's own settings are not one of those branches, because a pack keeps them
-  as the container its files hang under rather than as one of them; unpacking a
-  whole asset brings them out beside the files all the same, and unpacking part
-  of one does not, since a texture has no settings of its own.
-- **Tools**: Statistics... opens a window with six tabs - By Author, By Kind, By
-  Class, By Build, By Region and By Era - each a vertical bar graph of every
-  asset on the listing, whether the filters are hiding its row or not. The
-  window is modeless, so the listing remains usable while it is open, and it can
-  be resized or maximised with the graph following it, bars and labels staying
-  inside the tab rather than running behind a scrollbar. Each bar is one
-  answer with the number of assets above it, and every bar keeps its category
-  label however narrow the window is. Class, Build, Region and Era read their
-  labels straight across, while Author and Kind turn theirs down out of the way;
-  hovering a bar names it in a tooltip when its label had to be shortened, and
-  double-clicking a bar narrows the main listing to exactly the assets that made
-  it - a hint at the bottom of the window says so. The tree goes back to "All
-  opened files" at the same time, so the filter covers every open pack rather
-  than only the file branch last picked. Author bars use the names the
-  Author column shows; a missing Kind, Class,
-  Region or Era tag joins an `N/A` bar rather than leaving those assets out.
-  Region and Era tags may name several values separated by semicolons: the
-  asset counts once in each named group, with spaces trimmed and repeats in the
-  same tag ignored. Build bars run in build order while the other five put the
-  biggest bar first. Export graph... saves
-  the tab on show as a PNG at the size it is being shown, and Export data...
-  saves that tab's numbers as a `Category,Count` CSV another program can graph
-  again. Find duplicate assets lists every row whose kuid is used by another
-  asset among all the open packs, sorts the listing by KUID, and puts the tree
-  back on "All opened files"; the filter box says `Duplicate KUIDs`, and its X
-  returns the whole listing. Find assets with multiple versions does the same
-  for the version number: it lists every kuid whose user and content ids turn up
-  in two different versions, so `<kuid:123:1234>` beside `<kuid2:123:1234:2>`,
-  or `<kuid2:333:444:6>` beside `<kuid:333:444:127>`, is one asset met twice,
-  while two copies of one kuid are the duplicate command's business instead.
-  Its filter box says `Multiple versions`. Find conflicting assets asks the
-  third question: it lists every kuid whose copies say different things about
-  themselves - another username, kind, class, build, region, era or description
-  - which means the packs do not hold the same asset however they spell its
-  identity. Every copy of such a kuid is listed, the agreeing ones beside the
-  disagreeing, and the box says `Conflicting assets`. The pack a copy came from
-  is not a difference, and neither is the Author column, which is the kuid's
-  user id rather than anything the asset says.
-- The columns sort as the text reads, so a build of `1.10` comes after `1.9`,
-  not before it.
-- The Author column, between Username and Kind, says who made the asset: the
-  user id half of its kuid with a `#` in front, so `<kuid:474195:10010>` is
-  `#474195`. Two assets by the same maker have the same author, whatever their
-  kuids and versions say. It is a column like any other, so it is on screen,
-  in the "Apply on" dropdown, in the copied rows and in a saved CSV. The numbers
-  become the account names behind them - `VVMM` instead of `#474195` - asked from
-  Auran one id at a time in the background and remembered in `local_assets.tdx`
-  next to the settings file so the same account is never asked about twice. That
-  asking starts closed: the first run is asked whether it may happen at all, with
-  *Yes* and *No*, and `Resolve Author IDs to account names` in Settings... is the
-  tick that changes the answer afterwards. An id the server has no account for
-  keeps its number. Four
-  ids need no asking whatever the setting says, because they were never accounts:
-  `#0` is an asset with nobody written after it and shows as
-  `-`, `#-2` is Trainz's own word for a maker it does not know and shows as
-  `unknown`, and any other negative id - `#-1` on every built-in asset, and the
-  overflowed id a broken kuid carries - shows as `Auran`. The format of that
-  file, which is the one Trainz uses for the same table, is in
+  details - the listing in the three shapes it is copied in: one run of kuids,
+  one line per asset, or CSV rows; then Settings... (Ctrl+,).
+- **Assets**, calling itself **Asset** while one row is picked out, holds the
+  same commands a right click shows, so the words and the shortcuts match in
+  both places, and which half is on show follows the selection. Both halves
+  copy the same three ways - a run of kuids (Ctrl+C), one line per asset
+  (Ctrl+I), the rows as CSV - and both extract and unpack, one asset into one
+  file or the picked run into a folder. A right click asks about whatever is
+  under the cursor: a row or an asset's kuid branch is one asset, a file branch
+  or the tree's root is a whole pack, and a file branch adds *Remove*, the one
+  item that is not an asset command - it takes the pack off the listing and
+  leaves the file on disk. The folders and files an asset carries are part of
+  it rather than assets of their own, so their menu holds only Unpack to...
+- **Tools**: Statistics..., and three ways of finding the same asset more than
+  once among everything that is open.
+  - Statistics... graphs the assets six ways - By Author, By Kind, By Class, By
+    Build, By Region, By Era - counting every opened asset whether a filter
+    hides its row or not. The window is modeless, so the listing stays usable
+    beside it, and double-clicking a bar narrows the listing to exactly the
+    assets that made that bar. Export graph... saves the tab on show as a PNG,
+    Export data... its numbers as a `Category,Count` CSV.
+  - Find duplicate assets lists every kuid another open asset uses too. Find
+    assets with multiple versions lists one asset met in two versions, however
+    either is spelled: `<kuid:123:1234>` beside `<kuid2:123:1234:2>`. Find
+    conflicting assets lists every kuid whose copies say different things about
+    themselves - another username, kind, class, build, region, era or
+    description - which means the packs do not hold the same asset after all.
+    All three count every opened pack, sort the listing by KUID, and put a
+    phrase in the filter box - `Duplicate KUIDs`, `Multiple versions`,
+    `Conflicting assets` - whose X brings the whole listing back.
+
+Around those menus:
+
+- The tree down the left maps what is open: the "All opened files" root, a
+  branch per pack, that pack's asset kuids, and the files and folders each
+  asset carries. Picking a file - or anything under it - narrows the listing to
+  that one pack; picking the root shows every pack again, and double-clicking a
+  row unfolds the tree to that asset. A `.cmpa` says which version wrote it
+  after its name.
+- Two filter boxes: "Filter files:" hides the tree branches its text does not
+  name, and "Filter content:" keeps only the rows whose text says what you
+  type, acting on every keystroke. "Apply on" looks in one column or, by
+  default, all nine, and the X in either box undoes it.
+- The Author column is the user id half of the kuid - `#474195` - until the
+  account names behind those ids are asked for. That asking starts closed: the
+  first run is asked whether it may happen at all, and Settings... is the tick
+  that changes the answer. What is found is cached in `local_assets.tdx`, the
+  record stream Trainz uses for the same table - see
   [tdx-format.md](tdx-format.md).
-- KUID, Username, Author, Kind, Class and Build are sized to their
-  widest entry as a listing is filled in, and every column - those included -
-  can then be dragged to a width of its own and keeps it: only the next listing
-  sizes them again, so opening another pack or an author number turning into a
-  name moves them, while a sort or a filter leaves them as they were. Era and
-  Region take their width from you alone, and Description soaks up whatever
-  width is left over. The grid has no Filename column.
-  `Export Asset details...` and `Copy Asset details` add one when the
-  rows they were given came from more than one pack, and leave it out when they
-  all came from one, where it would say the same thing on every line - the
-  decision is made by the rows, whichever menu asked for them, and the rows the
-  File and Edit menus ask with are every opened pack. A saved file gets the
-  column names above the rows; a copied run does not, so it lines up with the
-  grid.
-- A tree down the left maps what is open: a fixed "All opened files" root,
-  a branch per opened file, that file's asset kuids under it, and under each
-  kuid the files and folders the asset carries, in the order the file lists
-  them - an archive's own order, which is not always the pack's. A `.cmpa` says
-  something about itself after its name: `test.cmpa (v1, b3.3)` is the version
-  the archive was written with and the Trainz build that wrote it, read out of
-  the archive's own header. A version 0 archive shows `(v0)` alone, because that
-  header has no build field - what the assets inside it were built for is a
-  different number, and one per asset - and a `.cdp` is left plain. A file's
-  branch is added shut, with only its name showing: a pack of a thousand assets
-  would otherwise spill every one of them, and every file inside them, across
-  the window the moment it opened. One click on the branch asks to see them, and
-  opening another file leaves the branches you had open exactly as they were.
-  Only the root is open by itself - it holds the names of the files rather than
-  the contents of one. Picking a file - or anything under it, a kuid, a folder,
-  one file inside an asset - narrows the listing to that one pack; picking the
-  root shows every opened file again. Picking an asset's kuid also selects its
-  row. The tree follows the listing - open a file or Close all and it is rebuilt
-  to match, and a pack you open after picking one is shown whole. And the
-  listing answers back: double-click a row and the tree unfolds that asset's
-  branch, folders and all, with the branch picked out.
-- A file's own branch has one item the rest do not, below a line at the end of
-  its menu: *Remove*, which takes that pack off the listing - its rows out of
-  the grid, its branch and everything under it out of the tree. The file on
-  disk is left exactly where it is, so *Open file...* puts every row back; it
-  is the listing that forgets the pack, not the disk. Removing the pack the
-  listing was narrowed to shows the rest again, and a filter typed in the box
-  above the listing stays as it was written.
-- "Filter files:" above the tree hides the branches its text does not name -
-  a file, a kuid, a folder or one file inside an asset - and opens the branch
-  down to whatever it does name, so a match is never shut away. Clearing it
-  brings the branches back as they were opened before, and a file opened
-  afterwards is filtered by the text already written.
-- The "Filter content:" box above the listing keeps only the rows whose text
-  says what you type, and it acts on every keystroke - nothing to apply,
-  nothing to re-run. An X inside the box empties it and brings the whole
-  listing back. "Apply on" picks where the text is looked for: any one of the
-  nine columns, or (the default) all of them at once. The filter is
-  case-insensitive, and a newly opened file's rows fall under whatever filter
-  is already written.
-- The status line says what was read and what could not be; the corner shows
-  how many rows are on screen out of how many were read; the bar between them
-  runs through whichever long job is going - a folder of packs being read in, a
-  run of them being written out, or their files being unpacked - and counts the
-  files it is working through, which for an unpacking is the files inside the
-  assets and each asset's own settings, rather than the assets themselves.
-- *Cancel*, to the right of that bar, stops either job. It is only on show while
-  something is running, and it stops after the file in hand rather than in the
-  middle of one: what has already been read stays on the listing, what has
-  already been written stays on the disk, and the status line ends by saying how
-  far the run got (*"Stopped: 11 of 60 files read."*). One job at a time, since
-  one bar and one button can only stand for one: start the other halfway through
-  and the status line says which one is still going.
-- Packs are read in the background, so the window keeps drawing, and each pack's
-  rows and tree branch appear as it is read: a folder of sixty packs fills in
-  under your hands rather than leaving the window frozen until it is all done.
-- Settings... names an extracted asset by a pattern you type: text with
-  `$kuid`, `$username` and `$build` written into it, so `$kuid_$username`
-  gives `kuid 303030 10091_Al_trava_1.cdp` - everything else in the pattern
-  is written as it stands, and `.cdp` is the extension added when a folder full
-  of assets is named by the pattern; one file named by hand in the dialog keeps
-  the ending it was given. The example name right under the box shows what the
-  pattern makes as you type, and the two ticks (`--underscores`, `--kuid2`) sit
-  under it. Under them, a group for the files an unpacking writes: *Convert
-  config.chump to config.txt* picks the shape of an unpacked asset's own
-  settings. Off, they come out as `config.chump` - the tags as the game stores
-  them, which is what the game reads back; on, as `config.txt`, the text its own
-  editing folders hold, which a person can read and edit.
-- The same box holds the one setting that reaches out of the program: *Resolve
-  Author IDs to account names*. With it on, the Author column asks Auran whose
-  account each author id is - one id at a time, in the background, a pause
-  between requests - and the answers are kept in `local_assets.tdx` beside the
-  settings file, so an account once looked up is never asked about again. The box
-  says how many names that file holds, and *Clear the cache* empties it: the
-  button only promises, and the file is deleted when OK is pressed, like
-  everything else in the box. A first run is asked the same question up front,
-  before any file is read: a box that says the program can connect to Auran's
-  servers to turn numerical user ids into account names, that nothing but the
-  user ids found in the opened files is sent and that it is sent anonymously, and
-  that the ids are cached locally so a query is made only the first time an id is
-  met.
-- A file that is already in the folder being extracted into is asked about when
-  it is met, rather than settled by a setting beforehand. *Already exists* says
-  *"kuid 303030 10091.cdp already exists. Overwrite it?"* with Yes and No, and
-  No is the button already picked, so closing the box keeps the file that is
-  there. When the run would replace several files the box adds Yes to All, No
-  to All and Cancel: one plain Yes or No settles only the file it names and the
-  next is asked again, and Cancel stops the run before anything at all is
-  written. Nothing is asked about a name that is free. An unpacking asks the same
-  boxes, and names each file by where it stands inside the folder chosen -
-  *"kuid 5699 3200131\b\block2.bmp already exists."* - because two assets can
-  each carry a file called `black.tga` and two boxes that only said
-  `black.tga` would be two questions nobody could tell apart. One file unpacked
-  to a name you typed is a plain Yes or No: the name is yours rather than one
-  the program chose, so *No* keeps your file and writes nothing beside it.
-- The window comes back the size it was closed at, and maximized if it was
-  closed maximized; un-maximizing it goes back to that remembered size rather
-  than to the screen's.
+- Columns sort as the text reads, so a build of `1.10` comes after `1.9`, and
+  every column can be dragged to a width of its own. The grid has no Filename
+  column; the copies and `Export Asset details...` add one when the rows they
+  were given came from more than one pack.
+- Packs are read in the background, one at a time, so the window keeps drawing
+  while a folder of them fills in. The status line says what was read and what
+  could not be, and a bar with a *Cancel* button runs through reading, writing
+  and unpacking. A file already in the folder being written to is asked about
+  when it is met, rather than settled by a setting beforehand.
+- Settings... decides what an extracted asset is called - a pattern with
+  `$kuid`, `$username` and `$build` written into it - and whether an unpacked
+  asset's own settings come out as `config.chump`, as the game stores them, or
+  as `config.txt`, the text a person can read and edit.
 
 The settings are stored in:
 
@@ -424,25 +252,12 @@ The settings are stored in:
 ~/.config/CDPExplorer/settings.json    (elsewhere)
 ```
 
-They are the naming rules, whether to ask for author names, and the window's size
-and maximized state, which the command line ignores: a terminal run is named by
-its switches, so the same command does the same thing on any machine. A file that
-is already there is not among them - that answer is given at the moment it is
-needed, so nothing has to be remembered about it.
-
-The author names that setting collects are kept next to them, in
-`%APPDATA%\CDPExplorer\local_assets.tdx`. That file is not JSON, because it is
-the record stream Trainz uses for the same table; what is in it, and how it is
-laid out, is written down in [tdx-format.md](tdx-format.md). Clearing the cache
-in Settings... deletes the file.
-
-And beside both, in `%APPDATA%\CDPExplorer\recent.json`, the packs the window was
-last asked to open - ten names at most, newest first, which is what File > Recent
-files reads. It is a file of its own rather than a key in `settings.json` because
-it changes every time a pack is opened while the settings are settled once and
-read a thousand times; it is written by the window only, so a terminal run leaves
-it alone. A list that cannot be read or written costs a line in the status bar
-and nothing else: the list is a convenience, never a reason a pack will not open.
+They are the naming rules, whether to ask for author names, and the window's
+size and maximized state, which the command line ignores: a terminal run is
+named by its switches, so the same command does the same thing on any machine.
+What the window keeps beside them is the author names it has looked up, in
+`local_assets.tdx`, and the last ten packs it was asked to open, in
+`recent.json`; the command line writes neither.
 
 ## Project layout
 
