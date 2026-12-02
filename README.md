@@ -474,7 +474,7 @@ For any bugs, issues or feature requests, use the Issues tab in GitHub.
 
 ## License
 
-This project is licensed under the MIT License - see [LICENSE.md](LICENSE.md)
+This project is licensed under the GPLv3 License - see [LICENSE](LICENSE)
 for details.
 
 ## Acknowledgments
