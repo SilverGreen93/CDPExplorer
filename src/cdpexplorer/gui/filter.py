@@ -13,8 +13,9 @@ each asset holds.
 so a kind, a region or a build can be isolated without writing a pattern.
 A double-clicked Statistics bar uses the same two controls to show one exact
 value, including every asset in a semicolon-separated region or era list.
-The table remembers both halves and re-applies them whenever rows are added
-or taken away.
+Find duplicate assets writes "Duplicate KUIDs" into the box and shows every
+asset using a kuid another asset uses.  The table remembers both halves and
+re-applies them whenever rows are added or taken away.
 """
 
 from __future__ import annotations
@@ -80,6 +81,25 @@ class FilterBar(QWidget):
         self.table.set_filter(self.filter_field.text(), None if column < 0 else column)
         self.refiltered.emit()
 
+    def _show_controls(self, column_name: str, text: str) -> int:
+        """Put what is being shown into both controls, without filtering yet.
+
+        Returns the dropdown's index for the column, or -1 when the listing has
+        no such column.  The guard lets the widgets see their own changes - Qt
+        needs them to put the clear button in the box - while stopping the two
+        signals from filtering with the half-written state.
+        """
+        index = self.columns.findText(column_name)
+        if index < 0:
+            return -1
+        self._setting_property = True
+        try:
+            self.columns.setCurrentIndex(index)
+            self.filter_field.setText(text)
+        finally:
+            self._setting_property = False
+        return index
+
     def filter_property(
         self,
         column_name: str,
@@ -91,14 +111,22 @@ class FilterBar(QWidget):
         The box and the dropdown say what is being shown, so the ordinary clear
         button and a change of column take the listing back to text filtering.
         """
-        index = self.columns.findText(column_name)
+        index = self._show_controls(column_name, text)
         if index < 0:
             return
-        self._setting_property = True
-        try:
-            self.columns.setCurrentIndex(index)
-            self.filter_field.setText(text)
-        finally:
-            self._setting_property = False
         self.table.set_filter(text, index - 1, asset_filter=asset_filter)
         self.refiltered.emit()
+
+    def filter_duplicates(self) -> int:
+        """Show the assets whose kuid appears on another row too.
+
+        The box says "Duplicate KUIDs" so the view is not mistaken for a text
+        search; clearing it, or picking another column, goes back to the whole
+        listing.  Returns how many assets the view shows.
+        """
+        index = self._show_controls("KUID", "Duplicate KUIDs")
+        if index < 0:
+            return 0
+        shown = self.table.set_duplicate_filter()
+        self.refiltered.emit()
+        return shown

@@ -302,6 +302,7 @@ class CdpWindow(QMainWindow):
 
         tools_menu = self.menuBar().addMenu("&Tools")
         self._add(tools_menu, "&Statistics...", None, self.show_statistics)
+        self._add(tools_menu, "Find duplicate assets", None, self.find_duplicate_assets)
 
         help_menu = self.menuBar().addMenu("&Help")
         self._add(help_menu, "&About...", None, self.show_about)
@@ -1670,13 +1671,31 @@ class CdpWindow(QMainWindow):
         box.raise_()
         box.activateWindow()
 
-    def _filter_by_statistic(self, title: str, label: str) -> None:
-        """A double-clicked Statistics bar narrows the listing to its assets."""
+    def find_duplicate_assets(self) -> None:
+        """Tools menu: list every asset whose kuid another open asset uses."""
+        assets = self._whole_listing("find duplicates among")
+        if not assets:
+            return
+        self._pick_every_opened_file()
+        shown = self.filter_bar.filter_duplicates()
+        self.table.sort_by_kuid()
+        self.show_count()
+        if shown:
+            self.status_message(f"Showing {shown} assets with duplicate kuids.")
+        else:
+            self.status_message("No duplicate kuids found.")
+
+    def _pick_every_opened_file(self) -> None:
+        """Put the tree back on its root, so every opened pack is in view."""
         root = self.file_tree.topLevelItem(0)
         if root is not None:
             self.file_tree.setCurrentItem(root)
             self.file_tree.scrollToItem(root)
         self._show_file("")
+
+    def _filter_by_statistic(self, title: str, label: str) -> None:
+        """A double-clicked Statistics bar narrows the listing to its assets."""
+        self._pick_every_opened_file()
         column = title.removeprefix("By ")
         self.filter_bar.filter_property(
             column,

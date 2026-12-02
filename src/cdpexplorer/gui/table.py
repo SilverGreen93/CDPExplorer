@@ -13,15 +13,16 @@ a row came from, and a CSV keeps the column because a saved file has no tree
 beside it.
 
 Two filters, anded. The box above the table (:mod:`.filter`) matches text in
-the columns, or one exact value when a Statistics bar was double-clicked;
-:meth:`set_file_filter` shows one pack's assets because something in the tree
-(:mod:`.tree`) was picked. Both hide rows rather than removing them, and both
-are remembered, so the listing stays as it was and clearing a filter shows
-everything again.
+the columns, shows one exact value when a Statistics bar was double-clicked, or
+shows the rows whose kuid appears more than once; :meth:`set_file_filter` shows
+one pack's assets because something in the tree (:mod:`.tree`) was picked.
+Both hide rows rather than removing them, and both are remembered, so the
+listing stays as it was and clearing a filter shows everything again.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Callable, Iterable, Mapping
 
 from PyQt6.QtCore import Qt
@@ -105,6 +106,8 @@ class AssetTable(QTableWidget):
         self.filter_column: int | None = None
         #: an exact test set by a Statistics bar, when one was double-clicked
         self.asset_filter: Callable[[Asset], bool] | None = None
+        #: True while only the assets sharing a kuid with another row are shown
+        self.duplicate_filter = False
         #: the one file whose assets are shown, empty for every opened file
         self.file_filter = ""
 
@@ -150,7 +153,12 @@ class AssetTable(QTableWidget):
             self._fill_row(row)
         self.setSortingEnabled(True)
         self.snap_columns()
-        self._hide_rows(first)
+        if self.duplicate_filter:
+            # the new assets can make an old row a duplicate too, so the
+            # whole listing is asked again rather than only the new rows
+            self.apply_filter()
+        else:
+            self._hide_rows(first)
 
     def clear_assets(self) -> None:
         """Empty the listing."""
@@ -333,13 +341,41 @@ class AssetTable(QTableWidget):
         column at once.  ``asset_filter`` is an exact test instead of a text
         match, which is how a double-clicked Statistics bar asks for the assets
         behind it.  The table remembers both, so a sort or a newly opened file
-        leaves the listing filtered exactly as it was.
+        leaves the listing filtered exactly as it was.  An ordinary text filter
+        also puts away a duplicate view: the box and the duplicate command use
+        the same filter, so only one of them can be showing.
         """
         self.filter_text = text
         self.filter_column = column
         self.asset_filter = asset_filter
+        self.duplicate_filter = False
         self.apply_filter()
         return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
+
+    def set_duplicate_filter(self) -> int:
+        """Show every asset whose kuid is used by at least one other asset.
+
+        The count is taken over the whole listing, not just the rows a pick in
+        the tree left on show, so a duplicate pair is still found when one of
+        its files is hidden.  Returns how many rows the view shows.
+        """
+        self.filter_text = ""
+        self.filter_column = COL_KUID
+        self.asset_filter = None
+        self.duplicate_filter = True
+        self.apply_filter()
+        return sum(1 for row in range(self.rowCount()) if not self.isRowHidden(row))
+
+    def sort_by_kuid(self) -> None:
+        """Put the listing in KUID order, then put the filters back.
+
+        Qt's sort moves the rows around; their hidden states need the current
+        filter asked again so a narrowed listing stays narrowed to the same
+        assets after the sort.
+        """
+        self.sortItems(COL_KUID, Qt.SortOrder.AscendingOrder)
+        self.horizontalHeader().setSortIndicator(COL_KUID, Qt.SortOrder.AscendingOrder)
+        self.apply_filter()
 
     def set_file_filter(self, source: str) -> int:
         """Show only the assets read out of one file; empty means all of them.
@@ -372,9 +408,21 @@ class AssetTable(QTableWidget):
             if self.filter_column is None or not 0 <= self.filter_column < self.columnCount()
             else [self.filter_column]
         )
+        # one count for the whole listing, however many rows are being asked
+        kuid_counts = (
+            Counter(asset.kuid for asset in self.assets)
+            if self.duplicate_filter
+            else None
+        )
         for row in range(first, self.rowCount()):
             if not self._from_the_picked_file(row):
                 self.setRowHidden(row, True)
+                continue
+            if kuid_counts is not None:
+                asset = self.asset_at(row)
+                self.setRowHidden(
+                    row, asset is None or kuid_counts[asset.kuid] < 2
+                )
                 continue
             if self.asset_filter is not None:
                 asset = self.asset_at(row)

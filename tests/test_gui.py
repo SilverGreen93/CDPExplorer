@@ -300,8 +300,11 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Settings...": "Ctrl+,",
     }
 
-    assert menu_entries(window, "Tools") == ["Statistics..."]
-    assert menu_shortcuts(window, "Tools") == {"Statistics...": ""}
+    assert menu_entries(window, "Tools") == ["Statistics...", "Find duplicate assets"]
+    assert menu_shortcuts(window, "Tools") == {
+        "Statistics...": "",
+        "Find duplicate assets": "",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1853,7 +1856,7 @@ def test_double_clicking_a_statistics_bar_filters_every_opened_file(two_packs, q
         assert box is not None
         assert (
             box.hint.text()
-            == "Double-click to filter the assets by specific property."
+            == "Double-click any bar to filter the assets with the property."
         )
         box.tabs.setCurrentIndex(1)
         chart = box.current_chart()
@@ -2076,6 +2079,60 @@ def test_the_tools_menu_graphs_every_asset_even_the_hidden_rows(
 
     assert seen["tabs"] == 6
     assert sum(count for _, count in seen["assets"]) == 5
+
+
+def test_finding_duplicate_assets_lists_every_copy_across_the_opened_files(
+    two_packs, qapp
+):
+    on_screen(two_packs, qapp)
+    two_packs.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(two_packs)
+    assert two_packs.table.rowCount() == 11
+    picked(two_packs, branch(two_packs, "wozek lxd2.cdp"))
+    assert two_packs.lbl_count.text() == "1 of 11 assets."
+
+    menu_item(two_packs, "Tools", "Find duplicate assets").trigger()
+    qapp.processEvents()
+
+    assert two_packs.file_tree.currentItem() is two_packs.file_tree.topLevelItem(0)
+    assert two_packs.filter_bar.columns.currentText() == "KUID"
+    assert two_packs.filter_bar.filter_field.text() == "Duplicate KUIDs"
+    assert two_packs.lbl_count.text() == "10 of 11 assets."
+    assert "10 assets with duplicate kuids" in two_packs.lbl_status.text()
+    shown = [
+        two_packs.table.asset_at(row).kuid_text
+        for row in range(two_packs.table.rowCount())
+        if not two_packs.table.isRowHidden(row)
+    ]
+    assert len(shown) == 10
+    assert len(set(shown)) == 5
+    assert "<kuid:393457:13>" not in shown
+    assert shown == sorted(shown, key=str.casefold)
+    header = two_packs.table.horizontalHeader()
+    assert header.sortIndicatorSection() == COL_KUID
+    assert header.sortIndicatorOrder() == Qt.SortOrder.AscendingOrder
+
+    clear_button = two_packs.filter_bar.filter_field.findChild(QToolButton)
+    assert clear_button is not None
+    assert clear_button.isVisible()
+    clear_button.click()
+    qapp.processEvents()
+    assert two_packs.filter_bar.filter_field.text() == ""
+    assert two_packs.lbl_count.text() == "11 assets."
+
+
+def test_finding_duplicate_assets_says_when_there_are_none_and_keeps_up(
+    five_st, qapp
+):
+    menu_item(five_st, "Tools", "Find duplicate assets").trigger()
+    qapp.processEvents()
+    assert five_st.lbl_count.text() == "0 of 5 assets."
+    assert five_st.lbl_status.text() == "No duplicate kuids found."
+
+    five_st.open_paths([str(SAMPLES / "5kuids.cdp")])
+    wait_for_open(five_st)
+    qapp.processEvents()
+    assert five_st.lbl_count.text() == "10 assets."
 
 
 def test_the_statistics_window_does_not_block_the_main_window(five_st, qapp):
