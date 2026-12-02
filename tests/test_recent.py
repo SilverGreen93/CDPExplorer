@@ -39,8 +39,14 @@ def test_the_list_is_kept_in_the_programs_own_folder(tmp_path, monkeypatch):
 
 
 def test_it_sits_beside_the_settings_and_under_the_programs_name(tmp_path, monkeypatch):
-    """One folder for everything the program keeps, so one place is one place."""
+    """One folder for everything the program keeps, so one place is one place.
+
+    Each system reads its own folder out of its own variable - ``%APPDATA%`` on
+    Windows, ``XDG_CONFIG_HOME`` elsewhere - so both are pointed at the scratch
+    folder and the one this system ignores makes no difference to the answer.
+    """
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert config_dir() == tmp_path / APP_NAME
     assert recent_file().parent == settings_file().parent
 

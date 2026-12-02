@@ -298,7 +298,7 @@ def test_the_menus_hold_the_commands_a_person_asks_of_the_files(window):
         "Export Asset list...": "",
         "Export Asset details...": "Ctrl+E",
         "Extract as individual CDPs...": "Ctrl+X",
-        "Pack to CDP...": "",
+        "Pack to CDP...": "Ctrl+P",
         "Unpack all files to...": "Ctrl+U",
         "Exit": "Alt+F4",
     }
@@ -3255,6 +3255,16 @@ def files_under(where: Path) -> list[str]:
     )
 
 
+def one_spelling(text: str) -> str:
+    """``text`` with any folder separator written as a slash.
+
+    The overwrite box names a file by its path inside the folder just chosen, and
+    that path is spelled with a backslash on Windows and a slash everywhere else.
+    Reading the answers through this lets one sentence stand for every system.
+    """
+    return text.replace("\\", "/")
+
+
 def child_named(item, name):
     """The branch of the tree showing ``name``, wherever it sits among its brothers.
 
@@ -3548,7 +3558,9 @@ def test_an_unpacking_asks_about_a_file_that_is_already_there(
 
     assert len(overwrite.asked) == 1
     assert overwrite.asked[0][0] == "Already exists"
-    assert overwrite.asked[0][1] == "kuid 303030 10091\\1.jpg already exists.\nOverwrite it?"
+    assert one_spelling(overwrite.asked[0][1]) == (
+        "kuid 303030 10091/1.jpg already exists.\nOverwrite it?"
+    )
     assert len(taken.read_bytes()) == 37694
 
 
@@ -3587,11 +3599,11 @@ def test_two_files_of_the_same_name_in_two_folders_are_asked_apart(
     five_st.unpack_all()
     wait_for_unpacking(five_st, qapp)
 
-    asked = sorted(text for _, text, _ in overwrite.asked)
+    asked = sorted(one_spelling(text) for _, text, _ in overwrite.asked)
     assert asked == sorted(
         [
-            "kuid 5699 3200131\\block2.bmp already exists.\nOverwrite it?",
-            "kuid 5699 3200131\\b\\block2.bmp already exists.\nOverwrite it?",
+            "kuid 5699 3200131/block2.bmp already exists.\nOverwrite it?",
+            "kuid 5699 3200131/b/block2.bmp already exists.\nOverwrite it?",
         ]
     )
     replaced = [path for path in (loose, nested) if path.read_bytes() != b"old bytes"]
@@ -4639,11 +4651,12 @@ def test_the_shortcuts_are_written_on_the_run_s_items_as_well(five_st, qapp):
     }
 
 
-def test_extracting_and_unpacking_have_no_shortcut_of_their_own(five_st, qapp):
-    """Ctrl+X and Ctrl+U were written here twice; they are the File menu's keys now.
+def test_extracting_packing_and_unpacking_have_no_shortcut_of_their_own(five_st, qapp):
+    """Ctrl+X, Ctrl+P and Ctrl+U were written here twice; they are the File menu's now.
 
     Two items answering to one key, one of them always on show, is one key that
-    cannot be trusted, so the Assets menu's extract and unpack items say nothing.
+    cannot be trusted, so the Assets menu's extract, pack and unpack items say
+    nothing and leave the three keys to the File menu's run of the same jobs.
     """
     on_screen(five_st, qapp)
     five_st.table.setCurrentCell(0, 0)
@@ -4652,8 +4665,10 @@ def test_extracting_and_unpacking_have_no_shortcut_of_their_own(five_st, qapp):
 
     choose_rows(five_st, 0, 1)
     assert menu_item(five_st, asset_menu_title(five_st), "Extract as individual CDPs...").shortcut().isEmpty()
+    assert menu_item(five_st, asset_menu_title(five_st), "Pack to CDP...").shortcut().isEmpty()
     assert menu_item(five_st, asset_menu_title(five_st), "Unpack files to...").shortcut().isEmpty()
     assert menu_shortcuts(five_st, "File")["Extract as individual CDPs..."] == "Ctrl+X"
+    assert menu_shortcuts(five_st, "File")["Pack to CDP..."] == "Ctrl+P"
     assert menu_shortcuts(five_st, "File")["Unpack all files to..."] == "Ctrl+U"
 
 

@@ -376,10 +376,11 @@ class CdpWindow(QMainWindow):
         two items sharing a key never compete for the key: what is on screen is
         what the key does.
 
-        Extracting, packing and unpacking have no shortcut here: Ctrl+X and
-        Ctrl+U belong to the File menu's "Extract as individual CDPs..." and
-        "Unpack all files to...", which are the same two jobs asked about the
-        opened packs as a whole, and one key cannot mean two things at once.
+        Extracting, packing and unpacking have no shortcut here: Ctrl+X, Ctrl+P
+        and Ctrl+U belong to the File menu's "Extract as individual CDPs...",
+        "Pack to CDP..." and "Unpack all files to...", which are the same three
+        jobs asked about the opened packs as a whole, and one key cannot mean two
+        things at once.
 
         Packing sits between the two because it is the extraction asked the other
         way round: a run of assets gathered into one file rather than a pack

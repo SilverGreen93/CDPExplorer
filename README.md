@@ -179,10 +179,10 @@ opened lately, so the File menu can offer them back.
 - **File**: Open file... (Ctrl+O), Recent files, Close all (Ctrl+W); Export
   KUID list..., Export Asset list... and Export Asset details... (Ctrl+E);
   Extract as individual CDPs... (Ctrl+X) - one file per asset into a folder you
-  name - Pack to CDP... - the whole listing into one pack you name, as a `.cdp`
-  or a `.cdp2` - and Unpack all files to... (Ctrl+U), which takes the files *out
-  of* the assets instead of the assets out of the pack: a folder per asset,
-  holding its textures, meshes and scripts; then Exit. Everything past the
+  name - Pack to CDP... (Ctrl+P) - the whole listing into one pack you name, as
+  a `.cdp` or a `.cdp2` - and Unpack all files to... (Ctrl+U), which takes the
+  files *out of* the assets instead of the assets out of the pack: a folder per
+  asset, holding its textures, meshes and scripts; then Exit. Everything past the
   opening works on the opened packs as a whole, so what the listing has selected
   and what the filters have hidden does not change what is written. Files dropped
   anywhere on the window open as Open file... does, and a pack named on the
