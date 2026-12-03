@@ -43,10 +43,13 @@ jobs:
               dist/*.msi
           - os: macos-15          # arm64; GitHub retired macos-14 on 2026-11-02
             artifact: dmg
+            upload: dist/*.dmg
           - os: ubuntu-22.04
             artifact: deb
+            upload: dist/*.deb
           - os: ubuntu-22.04
             artifact: zst
+            upload: dist/*.pkg.tar.zst
 
     runs-on: ${{ matrix.os }}
     steps:
